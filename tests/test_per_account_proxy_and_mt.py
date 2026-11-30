@@ -281,6 +281,17 @@ class TestPerAccountProxyAndMultiAccount(unittest.TestCase):
                 s.shutdown()
                 s.server_close()
 
+    def test_06_zero_runtime_enable_cdp_guardrails(self):
+        """Verify raw_cdp_flow_session loads injected.js and strictly blocks Runtime.enable / Log.enable."""
+        import raw_cdp_flow_session as rcfs
+
+        js = rcfs._load_injected_mint_js()
+        self.assertIn("__upprojectMintRecaptchaToken", js)
+        dummy = object.__new__(rcfs.RawCdpSocket)
+        for forbidden in ("Runtime.enable", "Log.enable", "Console.enable"):
+            with self.assertRaises(ValueError):
+                dummy.call(forbidden, {})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,7 @@ import urllib.parse
 import subprocess
 import concurrent.futures
 import contextlib
+from pathlib import Path
 from PIL import Image
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -179,6 +180,7 @@ _SPRCAD_SKIP_UNTIL = [0.0]
 _SPRCAD_LOCK = threading.Lock()
 _ACC_PAGE_LOCKS = {}
 _ACC_COOKIE_MAP = {}
+_PW_PAGE_RPC_USES = {}
 _FLOW_SITEKEY = "6LdsFiUsAAAAAIjVDZcuLhaHiDn5nnHVXVRQGeMV"
 
 
@@ -237,6 +239,8 @@ def _get_acc_page_lock(prof_name: str):
 
 def _eval_flow_rcap(page, action: str, clear_cookie: bool = False):
     """Execute grecaptcha Enterprise inside active Flow page/extension without propagating unhandled exceptions."""
+    if hasattr(page, "mint_flow_recaptcha"):
+        return page.mint_flow_recaptcha(action)
     try:
         if clear_cookie and getattr(page, "context", None):
             try:
@@ -401,8 +405,36 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
 
     def _do_pw_rpc():
         with _get_acc_page_lock(prof_name):
+            pg_id = id(page)
+            cur_uses = int(_PW_PAGE_RPC_USES.get(pg_id, 0))
+            is_real_pw_pg = str(getattr(type(page), "__module__", "") or "").startswith("playwright.")
+            if is_real_pw_pg and cur_uses > 0 and (cur_uses % 60 == 0):
+                try:
+                    page.reload(wait_until="domcontentloaded", timeout=35000)
+                    page.evaluate(gvt._FLOW_HIJACK_BYPASS_JS)
+                    page.wait_for_function(
+                        "() => window.WIZ_global_data && window.WIZ_global_data.SNlM0e && window.grecaptcha && window.grecaptcha.enterprise && typeof window.grecaptcha.enterprise.execute === 'function'",
+                        timeout=35000,
+                    )
+                    page.wait_for_timeout(900)
+                    page.mouse.move(random.randint(240, 620), random.randint(220, 500), steps=5)
+                    new_wz = page.evaluate(
+                        """() => {
+                            const w = window.WIZ_global_data || {};
+                            return {at: w.SNlM0e || '', bl: w.cfb2h || '', fsid: w.FdrFJe || ''};
+                        }"""
+                    )
+                    if isinstance(new_wz, dict) and new_wz.get("at"):
+                        wiz["at"] = new_wz["at"]
+                        if new_wz.get("bl"):
+                            wiz["bl"] = new_wz["bl"]
+                        if new_wz.get("fsid"):
+                            wiz["fsid"] = new_wz["fsid"]
+                except Exception as _rl_exc:
+                    print(f"   [PAGE-REFRESH WARN {acc_key}] {_rl_exc}", flush=True)
+            _PW_PAGE_RPC_USES[pg_id] = cur_uses + 1
+
             # Do not blindly clear _grecaptcha on [8] retries — wiping the Enterprise cookie poisons score in headless Chrome.
-            # Explicit [7]/captcha_score clearing is already handled in _handle_task_failure_switch.
             pw_should_clear = False
             rcap, rcap_err = _eval_flow_rcap(page, recaptcha_action, clear_cookie=pw_should_clear)
             if not rcap:
@@ -1938,7 +1970,9 @@ def main():
                 print(f"[WARN] Could not read cookies_file {cookies_file}: {e}", flush=True)
 
         _show_browser = os.environ.get("FLOW_SHOW_BROWSER", "").strip() == "1"
-        _headless_mode = not _show_browser
+        _force_headless = os.environ.get("FLOW_HEADLESS", "").strip() == "1"
+        _headless_mode = bool(_force_headless and not _show_browser)
+        _offscreen_window = (not _show_browser and not _headless_mode)
 
         raw_cookies = []
         if len(saved_cookies) < 5 and not account_cookie_pool and not gfa._is_chrome_profile_open(profile_dir):
@@ -2018,6 +2052,7 @@ def main():
         upsample_cool_until = {}
         upsample_fail_cool_until = {}
         upsample_rl_streak = {}
+        captcha_score_streak = {}
         _acc_last_reopen_ts = {}
         consec_tmt_global = [0]
         quota_exhausted_accounts = set()
@@ -2030,6 +2065,7 @@ def main():
                 unhealthy_accounts.pop(p_name, None)
                 rate_limit_until.pop(p_name, None)
                 rate_limit_streak[p_name] = 0
+                captcha_score_streak[p_name] = 0
                 consec_tmt_global[0] = 0
                 up_fail_cd = float(upsample_fail_cool_until.get(p_name, 0.0) or 0.0)
                 if up_fail_cd > time.time():
@@ -2077,7 +2113,7 @@ def main():
                     rate_limit_until[p_name] = rl_end_u
                     upsample_cool_until[p_name] = max(float(upsample_cool_until.get(p_name, 0.0) or 0.0), rl_end_u + 60.0)
                 else:
-                    dur = float({"account_quota": 900.0, "account_auth": 180.0, "captcha_score": 8.0}.get(kind, 30.0))
+                    dur = float({"account_quota": 900.0, "account_auth": 180.0, "captcha_score": 25.0}.get(kind, 30.0))
                 unhealthy_accounts[p_name] = max(unhealthy_accounts.get(p_name, 0.0), time.time() + dur)
             if hasattr(gvt, "mark_flow_account_cooldown"):
                 try:
@@ -2121,18 +2157,57 @@ def main():
                 launch_args = [
                     "--disable-blink-features=AutomationControlled",
                     "--window-size=1280,800",
+                    *(["--window-position=-2400,-2400"] if _offscreen_window else []),
                     "--mute-audio",
                     "--no-first-run",
                     "--no-default-browser-check",
                     *(list(_apr.WEBRTC_PROTECTION_ARGS) if _apr is not None else []),
                 ]
-                launch_kwargs = {"headless": _headless_mode, "args": launch_args, "proxy": {"server": "per-context"}}
+                launch_kwargs = {
+                    "headless": _headless_mode,
+                    "args": launch_args,
+                    "ignore_default_args": ["--enable-automation"],
+                    "proxy": {"server": "per-context"},
+                }
                 try:
                     b = pw.chromium.launch(channel="chrome", **launch_kwargs)
                 except Exception:
                     b = pw.chromium.launch(**launch_kwargs)
                 browser_box[0] = b
                 return b
+
+        def _close_acc_st_entry(st_obj):
+            if not isinstance(st_obj, dict):
+                return
+            if st_obj.get("cdp_browser") is not None:
+                try:
+                    st_obj["cdp_browser"].close()
+                except Exception:
+                    pass
+            elif st_obj.get("ctx") is not None:
+                try:
+                    st_obj["ctx"].close()
+                except Exception:
+                    pass
+            c_proc = st_obj.get("chrome_proc")
+            p_dir_st = st_obj.get("profile_dir")
+            if p_dir_st and hasattr(gfa, "close_chrome_profile_processes"):
+                try:
+                    gfa.close_chrome_profile_processes(Path(p_dir_st), timeout_sec=3.0)
+                except Exception:
+                    pass
+            if c_proc is not None:
+                try:
+                    if c_proc.poll() is None:
+                        c_proc.terminate()
+                except Exception:
+                    pass
+
+        def _launch_native_chrome_cdp(prof_name: str, p_dir_cand: str):
+            """Launch genuine installed Chrome and attach via Zero-Runtime.enable raw CDP WebSocket."""
+            import raw_cdp_flow_session as _rcfs
+            raw_ctx = _rcfs.launch_zero_runtime_enable_chrome_context(prof_name, str(p_dir_cand))
+            return None, raw_ctx, raw_ctx.proc
 
         def _activate_ctx_state(st_entry):
             ctx_box[0] = st_entry["ctx"]
@@ -2159,16 +2234,16 @@ def main():
                     cached = acc_contexts.get(prof_name)
                     if cached and cached.get("pg") and prof_name not in quota_exhausted_accounts:
                         try:
-                            if not cached["pg"].is_closed() and browser_box[0] and browser_box[0].is_connected():
+                            cdp_ok = (not cached.get("cdp_browser")) or cached["cdp_browser"].is_connected()
+                            if not cached["pg"].is_closed() and cdp_ok and (cached.get("is_persistent") or (browser_box[0] and browser_box[0].is_connected())):
                                 return cached
                         except Exception:
                             pass
                 old_st = acc_contexts.pop(prof_name, None)
-                if old_st and old_st.get("ctx"):
-                    try:
-                        old_st["ctx"].close()
-                    except Exception:
-                        pass
+                if old_st:
+                    _close_acc_st_entry(old_st)
+                    if old_st.get("is_persistent"):
+                        time.sleep(1.5)
 
                 acc_own_pid = str(acc_entry.get("project_id") or _resolve_default_flow_pid(prof_name) or "").strip()
                 cand_pids = []
@@ -2257,28 +2332,102 @@ def main():
                     pid_tag = target_pid[:8] if target_pid else "home"
                     print(f"✨ [TK: {prof_name}{px_tag_str}] Connecting isolated Flow context (project {pid_tag})...", flush=True)
                     ctx = None
+                    cdp_browser = None
+                    chrome_proc = None
+                    used_persistent = False
+                    used_native_cdp = False
+                    p_dir_cand = acc_entry.get("profile_dir")
                     try:
-                        b = ensure_browser()
-                        ver_major = str(getattr(b, "version", "") or "").split(".")[0].strip()
-                        clean_ua = (
-                            f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{ver_major}.0.0.0 Safari/537.36"
-                            if ver_major.isdigit()
-                            else _sanitize_chrome_ua("")
+                        is_real_pw_mod = (
+                            not getattr(_DedicatedPwThread, "_is_mock", False)
+                            and str(getattr(sync_playwright, "__module__", "") or "").startswith("playwright.")
                         )
-                        ctx_kwargs = {"viewport": {"width": 1280, "height": 800}, "user_agent": clean_ua}
-                        if pw_px_acc:
-                            ctx_kwargs["proxy"] = pw_px_acc
-                        ctx = b.new_context(**ctx_kwargs)
+                        can_use_native_cdp = bool(
+                            is_real_pw_mod
+                            and not _headless_mode
+                            and hasattr(pw.chromium, "connect_over_cdp")
+                            and p_dir_cand
+                            and os.path.isdir(str(p_dir_cand))
+                        )
+                        if can_use_native_cdp:
+                            try:
+                                cdp_browser, ctx, chrome_proc = _launch_native_chrome_cdp(prof_name, str(p_dir_cand))
+                                used_persistent = True
+                                used_native_cdp = True
+                                clean_ua = _sanitize_chrome_ua("")
+                            except Exception as _cdp_exc:
+                                print(f"   [INFO {prof_name}] Native Chrome CDP unavailable ({_cdp_exc}), trying persistent launch...", flush=True)
+                                cdp_browser, ctx, chrome_proc = None, None, None
+
+                        can_use_persistent = bool(
+                            ctx is None
+                            and is_real_pw_mod
+                            and hasattr(pw.chromium, "launch_persistent_context")
+                            and p_dir_cand
+                            and os.path.isdir(str(p_dir_cand))
+                            and not gfa._is_chrome_profile_open(p_dir_cand)
+                        )
+                        if can_use_persistent:
+                            p_launch_args = [
+                                "--disable-blink-features=AutomationControlled",
+                                "--window-size=1280,800",
+                                "--window-position=120,70",
+                                "--mute-audio",
+                                "--no-first-run",
+                                "--no-default-browser-check",
+                                *(list(_apr.WEBRTC_PROTECTION_ARGS) if _apr is not None else []),
+                            ]
+                            pw_px_direct = _apr.get_playwright_proxy_for_profile(prof_name, for_per_context_browser=False) if _apr is not None else None
+                            p_kwargs = {
+                                "channel": "chrome",
+                                "headless": _headless_mode,
+                                "viewport": {"width": 1280, "height": 800},
+                                "args": p_launch_args,
+                                "ignore_default_args": ["--enable-automation"],
+                            }
+                            if pw_px_direct:
+                                p_kwargs["proxy"] = pw_px_direct
+                            try:
+                                ctx = pw.chromium.launch_persistent_context(str(p_dir_cand), **p_kwargs)
+                                used_persistent = True
+                                clean_ua = _sanitize_chrome_ua("")
+                            except Exception as _p_exc:
+                                print(f"   [INFO {prof_name}] Persistent profile busy ({_p_exc}), falling back to isolated context...", flush=True)
+                                ctx = None
+
+                        if ctx is None:
+                            b = ensure_browser()
+                            ver_major = str(getattr(b, "version", "") or "").split(".")[0].strip()
+                            clean_ua = (
+                                f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{ver_major}.0.0.0 Safari/537.36"
+                                if ver_major.isdigit()
+                                else _sanitize_chrome_ua("")
+                            )
+                            ctx_kwargs = {"viewport": {"width": 1280, "height": 800}, "user_agent": clean_ua}
+                            if pw_px_acc:
+                                ctx_kwargs["proxy"] = pw_px_acc
+                            ctx = b.new_context(**ctx_kwargs)
+
                         if hasattr(ctx, "profile_name"):
                             ctx.profile_name = prof_name
-                        if hasattr(gvt, "inject_stealth_scripts"):
+                        # CRITICAL: Never inject canvas/WebGL/webdriver spoofing into genuine persistent Chrome profiles!
+                        # Canvas noise + randomized GPU + own-property webdriver=undefined trigger reCAPTCHA Enterprise [7].
+                        if not used_persistent and hasattr(gvt, "inject_stealth_scripts"):
                             try:
                                 gvt.inject_stealth_scripts(ctx)
                             except Exception:
                                 pass
-                        ctx.add_init_script(gvt._FLOW_HIJACK_BYPASS_JS)
-                        ctx.add_cookies(use_cookies)
-                        pg = ctx.new_page()
+                        try:
+                            ctx.add_init_script(gvt._FLOW_HIJACK_BYPASS_JS)
+                        except Exception:
+                            pass
+                        if not used_persistent and use_cookies:
+                            ctx.add_cookies(use_cookies)
+                        pg = ctx.pages[0] if (used_persistent and getattr(ctx, "pages", None)) else ctx.new_page()
+                        try:
+                            pg.add_init_script(gvt._FLOW_HIJACK_BYPASS_JS)
+                        except Exception:
+                            pass
                         if hasattr(pg, "profile_name"):
                             pg.profile_name = prof_name
                         pg.goto(target_url, wait_until="domcontentloaded", timeout=45000)
@@ -2287,29 +2436,33 @@ def main():
                             raise RuntimeError(f"Auth redirected to {cur_u[:80]}")
                         if "/404" in cur_u:
                             print(f"   [WARN] Project {pid_tag} returned 404 for {prof_name}, trying account project...", flush=True)
+                            _close_acc_st_entry({"ctx": ctx, "cdp_browser": cdp_browser, "chrome_proc": chrome_proc, "profile_dir": p_dir_cand if used_native_cdp else None})
+                            ctx, cdp_browser, chrome_proc = None, None, None
+                            continue
+                        if hasattr(pg, "mint_flow_recaptcha"):
+                            pg.wait_for_function(
+                                "() => window.WIZ_global_data && window.WIZ_global_data.SNlM0e",
+                                timeout=60000,
+                            )
+                            pg.wait_for_timeout(600)
+                        else:
+                            pg.evaluate(gvt._FLOW_HIJACK_BYPASS_JS)
+                            pg.wait_for_function(
+                                "() => window.WIZ_global_data && window.WIZ_global_data.SNlM0e && window.grecaptcha && window.grecaptcha.enterprise && typeof window.grecaptcha.enterprise.execute === 'function'",
+                                timeout=60000,
+                            )
+                            pg.wait_for_timeout(1200)
                             try:
-                                ctx.close()
+                                pg.mouse.move(random.randint(240, 520), random.randint(260, 480), steps=5)
+                                pg.evaluate(
+                                    """async (siteKey) => {
+                                        const fn = window.__realGrecaptchaExecute || window.grecaptcha.enterprise.execute.bind(window.grecaptcha.enterprise);
+                                        try { await fn(siteKey, {action: 'PAGE_VIEW'}); } catch (e) {}
+                                    }""",
+                                    _FLOW_SITEKEY,
+                                )
                             except Exception:
                                 pass
-                            ctx = None
-                            continue
-                        pg.evaluate(gvt._FLOW_HIJACK_BYPASS_JS)
-                        pg.wait_for_function(
-                            "() => window.WIZ_global_data && window.WIZ_global_data.SNlM0e && window.grecaptcha && window.grecaptcha.enterprise && typeof window.grecaptcha.enterprise.execute === 'function'",
-                            timeout=60000,
-                        )
-                        pg.wait_for_timeout(1200)
-                        try:
-                            pg.mouse.move(random.randint(240, 520), random.randint(260, 480), steps=5)
-                            pg.evaluate(
-                                """async (siteKey) => {
-                                    const fn = window.__realGrecaptchaExecute || window.grecaptcha.enterprise.execute.bind(window.grecaptcha.enterprise);
-                                    try { await fn(siteKey, {action: 'PAGE_VIEW'}); } catch (e) {}
-                                }""",
-                                _FLOW_SITEKEY,
-                            )
-                        except Exception:
-                            pass
                         final_u = pg.url or ""
                         eff_pid = target_pid or acc_own_pid
                         if "/project/" in final_u:
@@ -2339,6 +2492,11 @@ def main():
                             "project_id": eff_pid or _resolve_default_flow_pid(prof_name),
                             "ctx": ctx,
                             "pg": pg,
+                            "cdp_browser": cdp_browser,
+                            "chrome_proc": chrome_proc,
+                            "profile_dir": str(p_dir_cand) if used_native_cdp else None,
+                            "is_persistent": used_persistent,
+                            "is_native_cdp": used_native_cdp,
                             "wiz": wz,
                             "cookie_hdr": hdr,
                             "dl_headers": {
@@ -2372,11 +2530,7 @@ def main():
                     except Exception as e:
                         last_err = e
                         print(f"[WARN] _open_single_acc_context ({prof_name}) failed: {e}", flush=True)
-                        if ctx is not None:
-                            try:
-                                ctx.close()
-                            except Exception:
-                                pass
+                        _close_acc_st_entry({"ctx": ctx, "cdp_browser": cdp_browser, "chrome_proc": chrome_proc, "profile_dir": p_dir_cand if used_native_cdp else None})
                         err_low = str(e).lower()
                         if "accounts.google.com" in err_low or "cookiemismatch" in err_low or "snlm0e" in err_low:
                             _mark_unhealthy(prof_name, str(e), cooldown_sec=300.0)
@@ -2597,7 +2751,7 @@ def main():
             elif kind == "rate_limit":
                 backoff_s = min(45.0, 8.0 + task_dict["retries"] * 2.5 + random.uniform(0.3, 1.2))
             elif kind == "captcha_score":
-                backoff_s = min(16.0, 4.0 + task_dict["retries"] * 1.2 + random.uniform(0.3, 1.2))
+                backoff_s = min(65.0, 22.0 + task_dict["retries"] * 8.0 + random.uniform(1.0, 3.5))
             else:
                 backoff_s = min(20.0, (1.6 ** min(task_dict["retries"], 4)) + random.uniform(0.4, 1.8))
             task_dict["next_retry_at"] = time.time() + backoff_s
@@ -2686,14 +2840,29 @@ def main():
                             _br_sc.notify_recaptcha_score_dead()
                     except Exception:
                         pass
+            do_reopen_rl = False
             if kind == "captcha_score" and failed_prof:
+                with QUEUE_LOCK:
+                    cs_cur = int(captcha_score_streak.get(failed_prof, 0) or 0) + 1
+                    captcha_score_streak[failed_prof] = cs_cur
                 st_cached = acc_contexts.get(failed_prof)
-                if st_cached and st_cached.get("ctx"):
+                if cs_cur >= 3 and (time.time() - float(_acc_last_reopen_ts.get(failed_prof, 0.0) or 0.0)) >= 90.0:
+                    _acc_last_reopen_ts[failed_prof] = time.time()
+                    captcha_score_streak[failed_prof] = 0
+                    do_reopen_rl = True
+                    print(f"🔄 [Captcha-Refresh {failed_prof}] Khởi tạo lại phiên Chrome Flow sau {cs_cur} lần [7] để làm mới token reCAPTCHA...", flush=True)
+                elif st_cached and st_cached.get("pg"):
                     try:
-                        st_cached["ctx"].clear_cookies(name="_grecaptcha")
+                        _pg_warm = st_cached["pg"]
+                        if hasattr(_pg_warm, "hard_reset_recaptcha"):
+                            _run_pw_safe(_pg_warm.hard_reset_recaptcha)
+                        else:
+                            def _gentle_rcap_warm():
+                                _pg_warm.mouse.move(random.randint(220, 680), random.randint(200, 540), steps=6)
+                                _pg_warm.wait_for_timeout(600)
+                            _run_pw_safe(_gentle_rcap_warm)
                     except Exception:
                         pass
-            do_reopen_rl = False
             if kind == "rate_limit" and failed_prof:
                 with QUEUE_LOCK:
                     now_re = time.time()
@@ -3009,7 +3178,7 @@ def main():
                 return
             pdir_th, prompts_th, _, _ = meta_entry
             v_inf = (prompts_th.get("videos") or {}).get(v_k)
-            if not v_inf:
+            if not v_inf or v_inf.get("skip_thumbnail") or prompts_th.get("skip_thumbnail"):
                 return
             char_v_th = v_inf.get("char_v") or get_final_video_filename(pid_th, v_k).replace(f"{pid_th}_", "").replace(".mp4", "")
             out_thumb_th = os.path.join(pdir_th, "thumbnails", f"{pid_th}_{char_v_th}_thumb.jpg")
@@ -3481,10 +3650,17 @@ def main():
                             _schedule_mt_retry(t, err, max_retries_cap=12, front=False)
                             return
                         t["preferred_account"] = t.get("account_name") or prof_name
+                        has_local_720p = os.path.exists(t["out_mp4"] + ".720p.tmp") and os.path.getsize(t["out_mp4"] + ".720p.tmp") > 50000
+                        single_acc_up_throttled = (
+                            has_local_720p
+                            and len(account_cookie_pool) <= 1
+                            and _classify_mt_err(err) in ("captcha_score", "rate_limit")
+                            and int(t.get("retries", 0) or 0) >= 2
+                        )
                         use_front = (int(t.get("retries", 0) or 0) == 0 and _classify_mt_err(err) != "rate_limit")
-                        if not _schedule_mt_retry(t, err, max_retries_cap=12, front=use_front) and os.path.exists(t["out_mp4"] + ".720p.tmp"):
+                        if single_acc_up_throttled or (not _schedule_mt_retry(t, err, max_retries_cap=12, front=use_front) and has_local_720p):
                             shutil.move(t["out_mp4"] + ".720p.tmp", t["out_mp4"])
-                            print(f"⚠️ [{pid} | {sc_id}] Falling back to 720p MP4 after upsample failure", flush=True)
+                            print(f"⚠️ [{pid} | {sc_id}] Single-account p0UkFb throttled -> dùng bản 720p sắc nét (FFmpeg tự nâng 1080p 60FPS)", flush=True)
                             safe_sync_ui()
                             check_and_queue_ffmpeg(
                                 ffmpeg_pool, ffmpeg_futures, pid, pdir, t["v_key"], prompts_data["videos"][t["v_key"]]["scenes"]
@@ -4220,11 +4396,7 @@ def main():
 
         def _cleanup_pw_resources():
             for _acc_st in list(acc_contexts.values()):
-                if _acc_st.get("ctx") is not None:
-                    try:
-                        _acc_st["ctx"].close()
-                    except Exception:
-                        pass
+                _close_acc_st_entry(_acc_st)
             acc_contexts.clear()
             if browser_box[0] is not None:
                 try:

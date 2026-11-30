@@ -1126,18 +1126,27 @@ def build_health_ref_image_prompt(
     outfit_en: str,
     setting_en: str,
     prod_type_en: str,
+    is_female: bool = False,
 ) -> str:
+    role_en = (
+        "Vietnamese female pharmacist and health wellness consultant"
+        if is_female
+        else "middle-aged Vietnamese male health consultant"
+    )
+    pron_sub = "She" if is_female else "He"
+    pron_pos = "her" if is_female else "his"
+    skin_adj = "natural feminine skin texture" if is_female else "natural masculine skin texture"
     return (
         "Hyper-photorealistic vertical 9:16 medium close-up health consultation portrait (framed from top of head with natural headroom "
         "down to waist seated behind a consultation desk, front-facing eye-level camera at 1.15 meters distance): "
-        f"the exact same middle-aged Vietnamese male health consultant from the character reference ({appearance_en}, "
-        "preserving 100% of his identical facial features, hairline, warm approachable eyes, and natural masculine skin texture with visible pores), "
+        f"the exact same {role_en} from the character reference ({appearance_en}, "
+        f"preserving 100% of {pron_pos} identical facial features, hairline, warm approachable eyes, and {skin_adj} with visible pores), "
         f"{outfit_en}, {setting_en}. "
-        f"He looks directly into the camera lens with a warm, calm, trustworthy reassuring smile, holding the exact {prod_type_en} "
-        "from the product reference image naturally in his right hand at lower-chest level above the wooden consultation desk while his left hand "
+        f"{pron_sub} looks directly into the camera lens with a warm, calm, trustworthy reassuring smile, holding the exact {prod_type_en} "
+        f"from the product reference image naturally in {pron_pos} right hand at lower-chest level above the consultation desk while {pron_pos} left hand "
         "rests/gestures gently in a calm advisor posture. "
-        "Keep the product 100% identical to the product reference image at realistic true-to-life hand-held scale relative to his hand "
-        "(NOT oversized, preserve exact bottle/box shape, cap, label colors, and typography; do not redesign or alter the product in any way). "
+        f"Keep the product 100% identical to the product reference image at realistic true-to-life hand-held scale relative to {pron_pos} hand "
+        "(NOT oversized, preserve exact bottle/box/tube/jar shape, cap, label colors, and typography; do not redesign or alter the product in any way). "
         "Shot on Sony A7R V 50mm f/1.4 GM lens at f/2.8, soft clean natural indoor consultation lighting, 2K (1536x2752) resolution, zero AI plastic skin."
     )
 
@@ -1149,68 +1158,73 @@ def build_health_continuous_video_prompt(
     prod_type_en: str,
     enable_comment_hook: bool = True,
     archetype_id: str = "pain_confession_cmt",
+    is_female: bool = False,
 ) -> str:
+    actor_en = "female pharmacist consultant" if is_female else "male health consultant"
+    sub_p = "she" if is_female else "he"
+    pos_p = "her" if is_female else "his"
+
     if scene_num == 1:
         if enable_comment_hook and archetype_id == "reverse_complaint_cmt":
             action_en = (
-                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the male health consultant glances "
-                f"toward the front-left comment overlay with an amused, warm, charming smile as he reads a happy customer's playful comment aloud "
-                f"while holding the exact {prod_type_en} steady at lower-chest level. At [4.9s], he looks straight into the camera lens with a "
+                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} glances "
+                f"toward the front-left comment overlay with an amused, warm, charming smile as {sub_p} reads a happy customer's playful comment aloud "
+                f"while holding the exact {prod_type_en} steady at lower-chest level. At [4.9s], {sub_p} looks straight into the camera lens with a "
                 f"friendly reassuring nod and explains warmly with natural left-hand gestures until [10.0s], ending smoothly in the neutral upright "
                 f"presenting posture looking directly at the camera."
             )
         elif enable_comment_hook and archetype_id == "skeptic_deal_cmt":
             action_en = (
-                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the male health consultant reads "
-                f"the skeptical customer's comment attentively with a calm, confident half-smile while holding the exact {prod_type_en} steady in his "
-                f"right hand. At [4.9s], he looks straight into the camera lens with composed authority and gestures reassuringly with his left palm "
+                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} reads "
+                f"the skeptical customer's comment attentively with a calm, confident half-smile while holding the exact {prod_type_en} steady in {pos_p} "
+                f"right hand. At [4.9s], {sub_p} looks straight into the camera lens with composed authority and gestures reassuringly with {pos_p} left palm "
                 f"to make a trustworthy promise until [10.0s], settling smoothly back into the neutral presenting posture."
             )
         elif enable_comment_hook:
             action_en = (
-                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the male health consultant looks "
-                f"attentively toward the front-left comment card with a deeply empathetic, thoughtful expression as he reads the customer's question "
-                f"aloud while holding the exact {prod_type_en} steady at lower-chest level. At [4.9s], he looks straight into the camera lens with "
+                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} looks "
+                f"attentively toward the front-left comment card with a deeply empathetic, thoughtful expression as {sub_p} reads the customer's question "
+                f"aloud while holding the exact {prod_type_en} steady at lower-chest level. At [4.9s], {sub_p} looks straight into the camera lens with "
                 f"a warm, reassuring nod and explains empathetically until [10.0s], ending smoothly in the neutral upright presenting posture."
             )
         elif archetype_id == "challenge_dare":
             action_en = (
-                f"Starting directly from the reference image pose, the male health consultant looks straight into the camera lens with strong, "
-                f"high-conviction confidence and a warm engaging expression, raising his left index finger slightly in a friendly confident challenge "
-                f"while holding the exact {prod_type_en} steady at lower-chest level in his right hand, then nodding reassuringly and returning "
+                f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with strong, "
+                f"high-conviction confidence and a warm engaging expression, raising {pos_p} left index finger slightly in a friendly confident challenge "
+                f"while holding the exact {prod_type_en} steady at lower-chest level in {pos_p} right hand, then nodding reassuringly and returning "
                 f"smoothly to the neutral upright presenting posture at [10.0s]."
             )
         elif archetype_id == "mistake_warning":
             action_en = (
-                f"Starting directly from the reference image pose, the male health consultant looks directly into the camera with an earnest, "
-                f"caring cautionary expression, giving a gentle stop-gesture and slight head-shake with his left hand to warn viewers against a "
-                f"common daily mistake while holding the exact {prod_type_en} steady in his right hand, returning smoothly to the neutral upright "
+                f"Starting directly from the reference image pose, the {actor_en} looks directly into the camera with an earnest, "
+                f"caring cautionary expression, giving a gentle stop-gesture and slight head-shake with {pos_p} left hand to warn viewers against a "
+                f"common daily mistake while holding the exact {prod_type_en} steady in {pos_p} right hand, returning smoothly to the neutral upright "
                 f"presenting posture at [10.0s]."
             )
         else:  # symptom_checklist or general direct hook
             action_en = (
-                f"Starting directly from the reference image pose, the male health consultant looks straight into the camera lens with an attentive, "
-                f"empathetic pharmacist-advisor expression, calmly counting 1-2-3 key warning symptoms on his left fingers while holding the exact "
-                f"{prod_type_en} steady at lower-chest level in his right hand, settling smoothly into the neutral upright presenting posture at [10.0s]."
+                f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with an attentive, "
+                f"empathetic pharmacist-advisor expression, calmly counting 1-2-3 key warning symptoms on {pos_p} left fingers while holding the exact "
+                f"{prod_type_en} steady at lower-chest level in {pos_p} right hand, settling smoothly into the neutral upright presenting posture at [10.0s]."
             )
     elif scene_num == 2:
         action_en = (
-            f"Seamless continuation from the previous shot's neutral presenting posture: the male health consultant looks directly into the camera "
-            f"with empathetic conviction that transitions into a confident, trustworthy smile as he raises the exact {prod_type_en} slightly closer "
-            f"to chest level and points gently toward its front label with his left index finger to present the genuine solution, settling smoothly "
+            f"Seamless continuation from the previous shot's neutral presenting posture: the {actor_en} looks directly into the camera "
+            f"with empathetic conviction that transitions into a confident, trustworthy smile as {sub_p} raises the exact {prod_type_en} slightly closer "
+            f"to chest level and points gently toward its front label with {pos_p} left index finger to present the genuine solution, settling smoothly "
             f"back into the neutral presenting posture at [10.0s]."
         )
     elif scene_num == 3:
         action_en = (
-            f"Seamless continuation from the previous shot's neutral presenting posture: the male health consultant maintains warm eye contact with "
-            f"the camera above the desk, holding the exact {prod_type_en} steady in his right hand while calmly counting key herbal ingredients and "
+            f"Seamless continuation from the previous shot's neutral presenting posture: the {actor_en} maintains warm eye contact with "
+            f"the camera above the desk, holding the exact {prod_type_en} steady in {pos_p} right hand while calmly counting key herbal ingredients and "
             f"explaining their gentle safety with open, trustworthy left-hand gestures, returning smoothly to the neutral upright pose at [10.0s]."
         )
     else:
         action_en = (
-            f"Seamless continuation from the previous shot's neutral presenting posture: the male health consultant smiles warmly at the camera, "
-            f"gesturing naturally with his left hand to explain simple daily usage and positive customer reviews while holding the exact {prod_type_en} "
-            f"clearly in his right hand, then pointing politely downward toward the bottom-left shopping cart corner before holding a warm reassuring smile at [10.0s]."
+            f"Seamless continuation from the previous shot's neutral presenting posture: the {actor_en} smiles warmly at the camera, "
+            f"gesturing naturally with {pos_p} left hand to explain simple daily usage and positive customer reviews while holding the exact {prod_type_en} "
+            f"clearly in {pos_p} right hand, then pointing politely downward toward the bottom-left shopping cart corner before holding a warm reassuring smile at [10.0s]."
         )
 
     voice_block = "\n".join(timed_lines)
@@ -1222,9 +1236,9 @@ def build_health_continuous_video_prompt(
 
     return (
         "A hyper-photorealistic 10-second vertical 9:16 continuous talking-head consultation video starting directly from the provided 2K reference image, "
-        "one steady front-facing eye-level medium shot on tripod. Preserve 100% of the male consultant's exact facial identity, natural skin pores, "
-        "hairline, shirt, clean hands, the exact product in his hand, the wooden desk, and the background shelves from the reference image — "
-        "do not alter, smooth, or re-synthesize his face, and do not redesign, resize, or alter the product's bottle/box shape, cap, color, or label.\n\n"
+        f"one steady front-facing eye-level medium shot on tripod. Preserve 100% of the {actor_en}'s exact facial identity, natural skin pores, "
+        f"hairline, outfit, clean hands, the exact product in {pos_p} hand, the consultation desk, and the background shelves from the reference image — "
+        f"do not alter, smooth, or re-synthesize {pos_p} face, and do not redesign, resize, or alter the product's bottle/box/tube shape, cap, color, or label.\n\n"
         f"ACTION: {action_en}\n\n"
         f"VOICE ({voice_prompt_en}) — Speak immediately at 0.0s in one smooth, persuasive, continuous Northern Vietnamese health consultation monologue "
         f"with natural Vietnamese lip-sync. Read each timed segment at an even, engaging pace — strictly read every word once with zero stuttering, "
@@ -1326,8 +1340,9 @@ def generate_project_from_template(
 
     chars_dict = (characters_data or {}).get("characters", {})
     voices_dict = (characters_data or {}).get("voices", {})
-    pref_keys = [str(k).lower() for k in (cfg.get("preferred_character_keys") or ["nv8"])]
-    only_pref = bool(cfg.get("only_preferred_characters", True))
+    raw_pref_keys = info_data.get("preferred_character_keys") or cfg.get("preferred_character_keys") or ["nv8"]
+    pref_keys = [str(k).lower() for k in raw_pref_keys]
+    only_pref = bool(info_data.get("only_preferred_characters", cfg.get("only_preferred_characters", True)))
 
     selected_chars = []
     if only_pref:
@@ -1381,7 +1396,9 @@ def generate_project_from_template(
             archetype_plan=archetype_plan,
         )
 
-    prod_type_en = _infer_health_product_type_en(pname, desc)
+    prod_type_en = str(info_data.get("prod_type_en_override") or "").strip() or _infer_health_product_type_en(pname, desc)
+    custom_bg_override = info_data.get("custom_background") if isinstance(info_data.get("custom_background"), dict) else None
+    custom_script_override = info_data.get("custom_script_pack") if isinstance(info_data.get("custom_script_pack"), dict) else None
     videos_json = {}
     var_counter = 0
     used_engines = set()
@@ -1397,6 +1414,11 @@ def generate_project_from_template(
         appearance_en = cval.get("appearance_en") or (
             "trustworthy 46-year-old Vietnamese male health consultant, neat side-parted short black hair, warm approachable eyes, clean hands"
         )
+        is_female_char = (
+            str(cval.get("voice_gender") or v_obj.get("gender") or "").strip().lower() == "female"
+            or "female" in appearance_en.lower()
+            or "woman" in appearance_en.lower()
+        )
         char_id = cval.get("character_id") or ""
         proj_id = cval.get("project_id") or ""
 
@@ -1404,11 +1426,14 @@ def generate_project_from_template(
             var_counter += 1
             vkey = f"{ck}_v{v_idx}"
             char_v = f"{ck}_v{v_idx}"
-            bg = bg_presets[(var_counter - 1) % len(bg_presets)]
+            bg = custom_bg_override or bg_presets[(var_counter - 1) % len(bg_presets)]
             style_label = bg.get("style", "Phòng Tư Vấn Sức Khoẻ")
 
             target_arch_id = archetype_plan[var_counter - 1]
-            if ai_variants and (var_counter - 1) < len(ai_variants):
+            if custom_script_override and v_idx == 1:
+                script_pack = dict(custom_script_override)
+                target_arch_id = str(script_pack.get("archetype_id") or target_arch_id)
+            elif ai_variants and (var_counter - 1) < len(ai_variants):
                 script_pack = ai_variants[var_counter - 1]
             else:
                 script_pack = _build_fallback_health_variant(
@@ -1427,6 +1452,7 @@ def generate_project_from_template(
                 outfit_en=bg.get("outfit_en", ""),
                 setting_en=bg.get("setting_en", ""),
                 prod_type_en=prod_type_en,
+                is_female=is_female_char,
             )
 
             # Nếu khung kịch bản dùng Comment -> sinh ngay PNG Sticker chuẩn Postfully trong thư mục dự án
@@ -1496,6 +1522,7 @@ def generate_project_from_template(
                     prod_type_en=prod_type_en,
                     enable_comment_hook=(uses_cmt_card and sc_num == 1),
                     archetype_id=target_arch_id,
+                    is_female=is_female_char,
                 )
                 scenes_list.append({
                     "id": sc_id,
