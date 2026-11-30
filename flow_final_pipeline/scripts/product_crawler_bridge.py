@@ -835,6 +835,7 @@ def prepare_and_optionally_run_product(
     slide_overlay_files: list = None,
     force_regenerate_prompts: bool = False,
     auto_run_pipeline: bool = False,
+    template_options: dict = None,
 ) -> dict:
     """
     Hàm All-in-One:
@@ -861,6 +862,7 @@ def prepare_and_optionally_run_product(
         primary_product_refs=primary_product_refs,
         slide_overlay_files=slide_overlay_files,
         force_regenerate=force_regenerate_prompts,
+        template_options=template_options,
     )
     sync_web_ui(force=True)
 
@@ -892,6 +894,7 @@ def batch_prepare_and_optionally_run_products(
     videos_per_character=None,
     force_regenerate_prompts: bool = True,
     auto_run_pipeline: bool = True,
+    template_options: dict = None,
 ) -> dict:
     """
     Chuẩn bị kịch bản cho nhiều sản phẩm cùng lúc và đẩy toàn bộ vào tiến trình
@@ -913,6 +916,7 @@ def batch_prepare_and_optionally_run_products(
                 videos_per_character=videos_per_character,
                 force_regenerate_prompts=force_regenerate_prompts,
                 auto_run_pipeline=False,
+                template_options=template_options,
             )
         except Exception as exc_prep:
             res = {"ok": False, "input": raw_in, "error": f"{type(exc_prep).__name__}: {exc_prep}"}
@@ -957,11 +961,13 @@ def main():
     parser.add_argument("input", help="Link sản phẩm TikTok hoặc ID sản phẩm")
     parser.add_argument("--template", default="001", help="Mã số độc nhất (001, 002, 003) hoặc Tên thư mục Template trong Template/ (mặc định: 001 - Nhà Xưởng)")
     parser.add_argument("--method", default="auto", choices=["auto", "spaiauto", "browser"], help="Cách crawl nếu chưa có sẵn")
-    parser.add_argument("--videos-per-char", type=int, default=None, help="Số lượng video trên mỗi nhân vật (1..5)")
+    parser.add_argument("--videos-per-char", type=int, default=None, help="Số lượng video trên mỗi nhân vật (1..6)")
+    parser.add_argument("--script-mode", default="", help="Chế độ kịch bản cho Template 007 (auto_diverse, all_no_cmt, all_with_cmt, challenge_dare, reverse_complaint_cmt...)")
     parser.add_argument("--force-prompts", action="store_true", help="Tạo lại prompts.json kể cả khi đã có")
     parser.add_argument("--run", action="store_true", help="Chạy luôn pipeline tạo ảnh 2K & video 1080p")
     args = parser.parse_args()
 
+    tpl_opts = {"script_mode": args.script_mode} if args.script_mode else None
     res = prepare_and_optionally_run_product(
         raw_id_or_url=args.input,
         template_name=args.template,
@@ -969,6 +975,7 @@ def main():
         videos_per_character=args.videos_per_char,
         force_regenerate_prompts=args.force_prompts,
         auto_run_pipeline=args.run,
+        template_options=tpl_opts,
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
 

@@ -159,7 +159,8 @@ def main():
     cmt_card_rel = ""
     cmt_start_s = 0.0
     cmt_end_s = 4.8
-    cmt_pos_y = 880
+    cmt_pos_x = "48"
+    cmt_pos_y = 840
     cc_cfg = spec.get("comment_card")
     if isinstance(cc_cfg, dict) and cc_cfg.get("enabled", False):
         cmt_card_rel = str(cc_cfg.get("card_file") or "_tokcomment_card.png").strip()
@@ -172,7 +173,7 @@ def main():
                     out_png_path=cmt_card_abs,
                     username=str(cc_cfg.get("username") or ""),
                     avatar_path=str(cc_cfg.get("avatar_path") or ""),
-                    style=str(cc_cfg.get("style") or "tiktok_reply_white"),
+                    style=str(cc_cfg.get("style") or "postfully_reply"),
                     header_lang=str(cc_cfg.get("header_lang") or "vi"),
                     seed=cc_cfg.get("seed"),
                 )
@@ -181,7 +182,9 @@ def main():
         if os.path.isfile(cmt_card_abs):
             cmt_start_s = float(cc_cfg.get("start_sec", 0.0))
             cmt_end_s = float(cc_cfg.get("end_sec", 4.8))
-            cmt_pos_y = int(cc_cfg.get("pos_y", 880))
+            raw_px = str(cc_cfg.get("pos_x") if cc_cfg.get("pos_x") is not None else "48").strip()
+            cmt_pos_x = "(W-w)/2" if raw_px.lower() in ("center", "(w-w)/2") else raw_px
+            cmt_pos_y = int(cc_cfg.get("pos_y", 840))
         else:
             cmt_card_rel = ""
 
@@ -334,12 +337,12 @@ def main():
         fc += f"[{prev}][ov{j}]overlay={ov_xy}:eof_action=repeat:enable='between(t,{a},{b})'[{nxt}];"
         prev = nxt
 
-    # 1B. Chèn Card Rep Comment TikTok ở phần mở đầu Cảnh 1 (nếu bật)
+    # 1B. Chèn Card Rep Comment TikTok chuẩn Postfully ở phần mở đầu Cảnh 1 (giữ nguyên độ nét & tỷ lệ auto-fit gốc)
     if cmt_card_rel:
         cmt_input_idx = n_scenes + n_ov
         fc += (
-            f"[{cmt_input_idx}:v]scale=940:-1,format=rgba[vcmt];"
-            f"[{prev}][vcmt]overlay=(W-w)/2:{cmt_pos_y}:eof_action=repeat:enable='between(t,{cmt_start_s:.2f},{cmt_end_s:.2f})'[vcmt_out];"
+            f"[{cmt_input_idx}:v]scale='min(820,iw)':-1,format=rgba[vcmt];"
+            f"[{prev}][vcmt]overlay={cmt_pos_x}:{cmt_pos_y}:eof_action=repeat:enable='between(t,{cmt_start_s:.2f},{cmt_end_s:.2f})'[vcmt_out];"
         )
         prev = "vcmt_out"
 

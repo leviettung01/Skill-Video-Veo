@@ -1783,7 +1783,7 @@
           </div>
           <div>
             <label>🎬 Chọn Template Video (`Template/...`)</label>
-            <select id="selQuickTemplate"></select>
+            <select id="selQuickTemplate" onchange="if(typeof toggleHealthScriptModeSelectors==='function') toggleHealthScriptModeSelectors()"></select>
           </div>
           <div>
             <label>🎞️ Số Video / Nhân Vật</label>
@@ -1791,9 +1791,10 @@
               <option value="">Theo cài đặt NV (Mặc định 3)</option>
               <option value="1">1 Video / Nhân vật</option>
               <option value="2">2 Video / Nhân vật</option>
-              <option value="3">3 Video / Nhân vật (Chuẩn 6 Vid)</option>
+              <option value="3">3 Video / Nhân vật</option>
               <option value="4">4 Video / Nhân vật</option>
               <option value="5">5 Video / Nhân vật</option>
+              <option value="6">6 Video / Nhân vật (Đủ 6 Kịch bản)</option>
             </select>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1805,6 +1806,22 @@
             <button class="btn btn-amber" style="padding:7px 10px;" onclick="quickCrawlProduct('browser')"
               title="Cách 2: Tải bằng Trình duyệt Chrome TikTokShop + Tự giải Captcha BoxPhone">🌐 Tải Cách 2 (Browser +
               Captcha)</button>
+          </div>
+        </div>
+        <div id="wrapQuickHealthScriptMode" style="display:none; margin-top:8px; padding:8px 10px; border-radius:7px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.32);">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <label style="margin:0; font-size:11.5px; font-weight:800; color:#6ee7b7; white-space:nowrap;">🩺 Cấu Trúc Kịch Bản Sức Khoẻ (#007):</label>
+            <select id="selQuickHealthScriptMode" style="flex:1; min-width:260px; font-size:11.5px; font-weight:700; color:#f8fafc; background:#090d16; border:1px solid rgba(16,185,129,0.45);">
+              <option value="auto_diverse" selected>🎲 Đa dạng tự động (Xoay vòng đủ 6 kịch bản: Không CMT + Rep CMT Postfully)</option>
+              <option value="all_no_cmt">🎯 Chỉ Hook Trực Tiếp — Không CMT (Thách đố / Sai lầm / 3 Triệu chứng)</option>
+              <option value="all_with_cmt">💬 Chỉ Hook Rep CMT Postfully (Trách yêu / Tâm sự nỗi đau / Hoài nghi)</option>
+              <option value="challenge_dare">🔥 Kịch bản 1: Thách đố tự tin & Khẳng định trải nghiệm (Không CMT)</option>
+              <option value="reverse_complaint_cmt">😂 Kịch bản 2: Rep CMT Khách 'Trách yêu' cải thiện nhanh (Sticker Postfully)</option>
+              <option value="pain_confession_cmt">💬 Kịch bản 3: Rep CMT Tâm sự nỗi khổ khó nói (Sticker Postfully)</option>
+              <option value="skeptic_deal_cmt">🤝 Kịch bản 4: Rep CMT Hoài nghi lâu năm & Chốt kèo uy tín (Sticker Postfully)</option>
+              <option value="mistake_warning">⚠️ Kịch bản 5: Cảnh báo sai lầm thói quen hằng ngày (Không CMT)</option>
+              <option value="symptom_checklist">🩺 Kịch bản 6: Điểm danh 3 triệu chứng báo động trúng tim đen (Không CMT)</option>
+            </select>
           </div>
         </div>
 
@@ -2058,10 +2075,11 @@
             <div>
               <label>🎞️ Số Video / NV</label>
               <select id="selMarketQuickVpc">
+                <option value="1">1 Video / NV</option>
                 <option value="2">2 Video / NV</option>
                 <option value="3" selected>3 Video / NV (Chuẩn)</option>
-                <option value="1">1 Video / NV</option>
                 <option value="4">4 Video / NV</option>
+                <option value="6">6 Video / NV (Đủ 6 Kịch bản)</option>
               </select>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -2069,6 +2087,22 @@
                 onclick="runQuickFromMarketplace()">🎬 Tạo Video Ngay Trên UI</button>
               <button class="btn btn-primary" style="padding:7px 11px;" onclick="copyMarketAiCommand()">🤖 Copy Lệnh AI
                 Agent</button>
+            </div>
+          </div>
+          <div id="wrapMarketHealthScriptMode" style="display:none; margin-top:8px; padding:8px 10px; border-radius:7px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.32);">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <label style="margin:0; font-size:11.5px; font-weight:800; color:#6ee7b7; white-space:nowrap;">🩺 Cấu Trúc Kịch Bản Sức Khoẻ (#007):</label>
+              <select id="selMarketHealthScriptMode" onchange="updateMarketAiCommandPreview()" style="flex:1; min-width:260px; font-size:11.5px; font-weight:700; color:#f8fafc; background:#090d16; border:1px solid rgba(16,185,129,0.45);">
+                <option value="auto_diverse" selected>🎲 Đa dạng tự động (Xoay vòng đủ 6 kịch bản: Không CMT + Rep CMT Postfully)</option>
+                <option value="all_no_cmt">🎯 Chỉ Hook Trực Tiếp — Không CMT (Thách đố / Sai lầm / 3 Triệu chứng)</option>
+                <option value="all_with_cmt">💬 Chỉ Hook Rep CMT Postfully (Trách yêu / Tâm sự nỗi đau / Hoài nghi)</option>
+                <option value="challenge_dare">🔥 Kịch bản 1: Thách đố tự tin & Khẳng định trải nghiệm (Không CMT)</option>
+                <option value="reverse_complaint_cmt">😂 Kịch bản 2: Rep CMT Khách 'Trách yêu' cải thiện nhanh (Sticker Postfully)</option>
+                <option value="pain_confession_cmt">💬 Kịch bản 3: Rep CMT Tâm sự nỗi khổ khó nói (Sticker Postfully)</option>
+                <option value="skeptic_deal_cmt">🤝 Kịch bản 4: Rep CMT Hoài nghi lâu năm & Chốt kèo uy tín (Sticker Postfully)</option>
+                <option value="mistake_warning">⚠️ Kịch bản 5: Cảnh báo sai lầm thói quen hằng ngày (Không CMT)</option>
+                <option value="symptom_checklist">🩺 Kịch bản 6: Điểm danh 3 triệu chứng báo động trúng tim đen (Không CMT)</option>
+              </select>
             </div>
           </div>
 
@@ -7218,9 +7252,12 @@
 
       if (!STATE.studioSelectedTemplate) STATE.studioSelectedTemplate = {};
       if (!STATE.studioSelectedVpc) STATE.studioSelectedVpc = {};
+      if (!STATE.studioSelectedScriptMode) STATE.studioSelectedScriptMode = {};
       const rawTplCode = STATE.studioSelectedTemplate[proj.id] || proj.template_code || (proj.is_fashion_motion_project ? "004" : (proj.pipeline_kind === "cooking_storyboard" ? "005" : (proj.pipeline_kind === "fashion_transformation" ? "006" : "001")));
       const activeTplCode = String(rawTplCode).replace(/^#/, "");
+      const isHealthTpl = (activeTplCode === "007" || String(rawTplCode).toLowerCase().includes("sức khoẻ") || String(rawTplCode).toLowerCase().includes("suc_khoe"));
       const activeVpc = STATE.studioSelectedVpc[proj.id] || proj.videos_per_character || 3;
+      const activeScriptMode = STATE.studioSelectedScriptMode[proj.id] || proj.script_mode || "auto_diverse";
       const activeTplObj = tplList.find(t => String(t.code || "").replace(/^#/, "") === activeTplCode || t.folder_name === rawTplCode)
         || { code: activeTplCode || "001", folder_name: proj.template_name || "Nhà Xưởng" };
 
@@ -7235,9 +7272,28 @@
 
       const studioVpcOptsHtml = isSingleFinalPipeline
         ? `<option value="1" selected>🎞️ 1 Video (${(allProds[0] && (allProds[0].scenes || []).length) || 3} Cảnh ${(allProds[0] && allProds[0].seconds_per_scene) || 8}s)</option>`
-        : [1, 2, 3, 4, 5].map(n =>
-          `<option value="${n}" ${Number(activeVpc) === n ? 'selected' : ''}>🎞️ ${n} Vid/NV (${n * 2} Video)</option>`
-        ).join("");
+        : isHealthTpl
+          ? [1, 2, 3, 4, 5, 6].map(n =>
+            `<option value="${n}" ${Number(activeVpc) === n ? 'selected' : ''}>🎞️ ${n} Video (${n} Kịch bản)</option>`
+          ).join("")
+          : [1, 2, 3, 4, 5].map(n =>
+            `<option value="${n}" ${Number(activeVpc) === n ? 'selected' : ''}>🎞️ ${n} Vid/NV (${n * 2} Video)</option>`
+          ).join("");
+
+      const healthScriptOptsList = [
+        ["auto_diverse", "🎲 Đa dạng tự động (Đủ 6 kịch bản)"],
+        ["all_no_cmt", "🎯 Chỉ Hook Trực Tiếp (Không CMT)"],
+        ["all_with_cmt", "💬 Chỉ Rep CMT Postfully"],
+        ["challenge_dare", "🔥 1. Thách đố tự tin (Không CMT)"],
+        ["reverse_complaint_cmt", "😂 2. Rep CMT Trách yêu (Postfully)"],
+        ["pain_confession_cmt", "💬 3. Rep CMT Tâm sự nỗi đau (Postfully)"],
+        ["skeptic_deal_cmt", "🤝 4. Rep CMT Hoài nghi (Postfully)"],
+        ["mistake_warning", "⚠️ 5. Cảnh báo sai lầm (Không CMT)"],
+        ["symptom_checklist", "🩺 6. Điểm danh 3 triệu chứng (Không CMT)"],
+      ];
+      const studioHealthScriptOptsHtml = healthScriptOptsList.map(([val, lbl]) =>
+        `<option value="${val}" ${activeScriptMode === val ? 'selected' : ''}>${lbl}</option>`
+      ).join("");
 
       document.getElementById("curProjTitle").innerHTML = `
         <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
@@ -7318,6 +7374,11 @@
           <select id="selStudioToolbarTemplate" onchange="onChangeStudioTemplate('${proj.id}', this.value)" title="Chọn Template Video để tạo kịch bản & dựng video cho dự án này" style="width:auto; min-width:155px; max-width:225px; padding:4px 8px; font-size:11px; font-weight:700; background:#0f172a; border:1px solid rgba(139,92,246,0.5); color:#e2e8f0; border-radius:6px;">
             ${studioTplOptsHtml}
           </select>
+          ${isHealthTpl ? `
+          <select id="selStudioToolbarScriptMode" onchange="onChangeStudioScriptMode('${proj.id}', this.value)" title="Chọn khung kịch bản bán hàng cho Template Sức Khoẻ #007" style="width:auto; max-width:235px; padding:4px 7px; font-size:11px; font-weight:700; background:#0f172a; border:1px solid rgba(16,185,129,0.55); color:#6ee7b7; border-radius:6px;">
+            ${studioHealthScriptOptsHtml}
+          </select>
+          ` : ''}
           <select id="selStudioToolbarVpc" onchange="onChangeStudioVpc('${proj.id}', this.value)" title="Số lượng Video tạo cho dự án" style="width:auto; padding:4px 6px; font-size:11px; font-weight:600; background:#0f172a; border:1px solid var(--border-light); color:#cbd5e1; border-radius:6px;">
             ${studioVpcOptsHtml}
           </select>
@@ -7348,6 +7409,7 @@
         STATE.charFilter,
         activeTplCode,
         activeVpc,
+        activeScriptMode,
         isProjRunning,
         hasFailedAny,
         proj.has_rendered_cache,
@@ -7395,6 +7457,9 @@
           } else if (code === "003") {
             icon = "🧋";
             shortDesc = "Góc quay UGC Cận cảnh bàn tay & Topping • ASMR + Sub Karaoke 60FPS";
+          } else if (code === "007") {
+            icon = "🩺";
+            shortDesc = "6 Kịch bản AI (Hook Thách đố / Sai lầm / Sticker CMT Postfully) • NV8 Giọng Bắc";
           }
           return `
             <div onclick="onChangeStudioTemplate('${proj.id}', '${code}')"
@@ -7458,6 +7523,14 @@
                   ${studioVpcOptsHtml}
                 </select>
               </div>
+              ${isHealthTpl ? `
+              <div style="grid-column: 1 / -1; padding-top:4px; border-top:1px dashed rgba(16,185,129,0.28);">
+                <label style="font-size:11px; color:#6ee7b7; font-weight:800;">🩺 Chọn Cấu Trúc Kịch Bản Sức Khoẻ (Hook → Nỗi đau → Giải pháp → Bán hàng)</label>
+                <select id="selStudioCenterScriptMode" onchange="onChangeStudioScriptMode('${proj.id}', this.value)" style="font-weight:700; color:#f8fafc; border-color:rgba(16,185,129,0.45);">
+                  ${studioHealthScriptOptsHtml}
+                </select>
+              </div>
+              ` : ''}
             </div>
 
             <!-- BƯỚC 3: BỘ ẢNH SẢN PHẨM GỐC -->
@@ -9345,6 +9418,13 @@
       loadProjectDetail(projectId, false);
     }
 
+    function onChangeStudioScriptMode(projectId, modeVal) {
+      if (!STATE.studioSelectedScriptMode) STATE.studioSelectedScriptMode = {};
+      STATE.studioSelectedScriptMode[projectId] = modeVal || "auto_diverse";
+      STATE.renderedProjectSig = "";
+      loadProjectDetail(projectId, false);
+    }
+
     function openStudioProductLightbox(projectId, startIdx = 0) {
       const proj = STATE.projectDetailsCache[projectId] || STATE.currentProject;
       if (!proj) return;
@@ -9405,11 +9485,16 @@
         || document.getElementById("selStudioCenterVpc")?.value
         || document.getElementById("selStudioToolbarVpc")?.value
         || 3;
+      const scriptMode = (STATE.studioSelectedScriptMode && STATE.studioSelectedScriptMode[projectId])
+        || document.getElementById("selStudioCenterScriptMode")?.value
+        || document.getElementById("selStudioToolbarScriptMode")?.value
+        || "";
       const res = await apiPost("/api/products-store/create-video", {
         input: projectId,
         template_name: tpl,
         method: "auto",
         videos_per_character: parseInt(vpc, 10) || 3,
+        script_mode: (tpl === "007" || String(tpl).toLowerCase().includes("sức khoẻ")) ? (scriptMode || "auto_diverse") : "",
         force_regenerate_prompts: true,
         auto_run: false,
       });
@@ -9490,12 +9575,18 @@
         || document.getElementById("selStudioToolbarVpc")?.value
         || (proj && proj.videos_per_character)
         || 3;
-      const isNewOrChangedTpl = !proj || (proj.products || []).length === 0 || (proj.template_code && String(proj.template_code).replace(/^#/, "") !== tpl);
+      const scriptMode = (STATE.studioSelectedScriptMode && STATE.studioSelectedScriptMode[projectId])
+        || document.getElementById("selStudioCenterScriptMode")?.value
+        || document.getElementById("selStudioToolbarScriptMode")?.value
+        || "";
+      const hasScriptModeOverride = !!(STATE.studioSelectedScriptMode && STATE.studioSelectedScriptMode[projectId]);
+      const isNewOrChangedTpl = !proj || (proj.products || []).length === 0 || hasScriptModeOverride || (proj.template_code && String(proj.template_code).replace(/^#/, "") !== tpl);
       const res = await apiPost("/api/projects/run", {
         project_id: projectId,
         product_id: productId || "",
         template_name: isNewOrChangedTpl ? tpl : "",
         videos_per_character: parseInt(vpc, 10) || 3,
+        script_mode: (isNewOrChangedTpl && (tpl === "007" || String(tpl).toLowerCase().includes("sức khoẻ"))) ? (scriptMode || "auto_diverse") : "",
         force_regenerate_prompts: isNewOrChangedTpl,
         product_workers: 2,
         scene_workers: 3,

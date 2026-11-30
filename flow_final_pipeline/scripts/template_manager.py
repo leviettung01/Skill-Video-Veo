@@ -241,6 +241,8 @@ def list_video_templates() -> list:
             "video_resolution": cfg.get("video_resolution", "1080p • 60 FPS"),
             "image_model": cfg.get("image_model", "Nano Banana 2.1 / GPT-Image-2"),
             "video_model": cfg.get("video_model", "Veo 3.1 / Grok Video 1.5"),
+            "script_mode": cfg.get("script_mode", ""),
+            "script_mode_options": cfg.get("script_mode_options", []),
             "tags": cfg.get("tags", []),
             "highlights": cfg.get("highlights", []),
             "workflow_steps": cfg.get("workflow_steps", []),
@@ -426,6 +428,7 @@ def generate_prompts_for_product(
     primary_product_refs: list = None,
     slide_overlay_files: list = None,
     force_regenerate: bool = False,
+    template_options: dict = None,
 ) -> dict:
     """
     Sinh `prompts.json` và `spec_*.json` cho sản phẩm `pid` sử dụng Template được chọn.
@@ -446,6 +449,12 @@ def generate_prompts_for_product(
                     break
             except Exception:
                 pass
+    if isinstance(template_options, dict) and template_options:
+        info_data = dict(info_data or {})
+        for k_opt, v_opt in template_options.items():
+            if v_opt is not None and v_opt != "":
+                info_data[k_opt] = v_opt
+        force_regenerate = True
 
     chars_cfg = load_characters_config()
     target_vpc = int(videos_per_character or chars_cfg.get("default_videos_per_character", 3))

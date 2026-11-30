@@ -2448,8 +2448,12 @@ class SkillWebHandler(BaseHTTPRequestHandler):
 
             # Nếu sản phẩm chưa có prompts.json, hoặc đang ở trạng thái Sản Phẩm Mới (.cleaned_new), hoặc người dùng chọn Template mới:
             # Tự động sinh kịch bản theo Template rồi kích hoạt đa luồng!
-            if pdir.is_dir() and (not (pdir / "prompts.json").is_file() or marker.is_file() or force_prompts or template_name):
+            if pdir.is_dir() and (not (pdir / "prompts.json").is_file() or marker.is_file() or force_prompts or template_name or body.get("script_mode") or body.get("template_options")):
                 _ensure_latest_sws()
+                tpl_opts = dict(body.get("template_options") or {})
+                for _ok in ("script_mode", "comment_card_style", "comment_header_lang", "enable_comment_hook"):
+                    if body.get(_ok) is not None and body.get(_ok) != "":
+                        tpl_opts[_ok] = body.get(_ok)
                 res = _pcb.prepare_and_optionally_run_product(
                     raw_id_or_url=project_id,
                     template_name=template_name or "001",
@@ -2457,6 +2461,7 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                     videos_per_character=vpc_int,
                     force_regenerate_prompts=True,
                     auto_run_pipeline=True,
+                    template_options=tpl_opts or None,
                 )
                 if res.get("ok"):
                     self._send_json({
@@ -4229,6 +4234,10 @@ class SkillWebHandler(BaseHTTPRequestHandler):
             slide_overlays = body.get("slide_overlay_files") or None
             force_prompts = bool(body.get("force_regenerate_prompts", True))
             auto_run = bool(body.get("auto_run", True))
+            tpl_opts = dict(body.get("template_options") or {})
+            for _ok in ("script_mode", "comment_card_style", "comment_header_lang", "enable_comment_hook"):
+                if body.get(_ok) is not None and body.get(_ok) != "":
+                    tpl_opts[_ok] = body.get(_ok)
             if auto_run:
                 ensure_captcha_solver_window_if_needed()
             res = _pcb.prepare_and_optionally_run_product(
@@ -4240,6 +4249,7 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                 slide_overlay_files=slide_overlays,
                 force_regenerate_prompts=force_prompts,
                 auto_run_pipeline=auto_run,
+                template_options=tpl_opts or None,
             )
             if not res.get("ok") and hasattr(gvt, "record_diagnostic_error"):
                 gvt.record_diagnostic_error("CreateVideoProduct", target=raw_input, error_text=str(res.get("error") or res))
@@ -4256,6 +4266,10 @@ class SkillWebHandler(BaseHTTPRequestHandler):
             vpc_int = int(vpc) if vpc is not None and str(vpc).strip() != "" else None
             force_prompts = bool(body.get("force_regenerate_prompts", True))
             auto_run = bool(body.get("auto_run", True))
+            tpl_opts = dict(body.get("template_options") or {})
+            for _ok in ("script_mode", "comment_card_style", "comment_header_lang", "enable_comment_hook"):
+                if body.get(_ok) is not None and body.get(_ok) != "":
+                    tpl_opts[_ok] = body.get(_ok)
             if auto_run:
                 ensure_captcha_solver_window_if_needed()
             res = _pcb.batch_prepare_and_optionally_run_products(
@@ -4265,6 +4279,7 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                 videos_per_character=vpc_int,
                 force_regenerate_prompts=force_prompts,
                 auto_run_pipeline=auto_run,
+                template_options=tpl_opts or None,
             )
             for _fi in (res.get("failed_items") or []):
                 if hasattr(gvt, "record_diagnostic_error"):

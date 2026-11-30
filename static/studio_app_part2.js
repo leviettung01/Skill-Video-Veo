@@ -509,6 +509,21 @@
       }
     }
 
+    function isHealthTemplateValue(val) {
+      const s = String(val || "").trim().toLowerCase().replace(/^#/, "");
+      return s === "007" || s === "7" || s.includes("sức khoẻ") || s.includes("suc_khoe");
+    }
+
+    function toggleHealthScriptModeSelectors() {
+      const qTpl = document.getElementById("selQuickTemplate")?.value || "";
+      const qWrap = document.getElementById("wrapQuickHealthScriptMode");
+      if (qWrap) qWrap.style.display = isHealthTemplateValue(qTpl) ? "block" : "none";
+
+      const mTpl = document.getElementById("selMarketQuickCode")?.value || "";
+      const mWrap = document.getElementById("wrapMarketHealthScriptMode");
+      if (mWrap) mWrap.style.display = isHealthTemplateValue(mTpl) ? "block" : "none";
+    }
+
     async function batchCreateVideoForSelectedProducts() {
       const selectedIds = Array.from(STATE.selectedStorePids);
       if (!selectedIds.length) {
@@ -516,6 +531,7 @@
       }
       const tpl = document.getElementById("selQuickTemplate")?.value || "001";
       const vpc = document.getElementById("selQuickVideosPerChar")?.value || "";
+      const sMode = isHealthTemplateValue(tpl) ? (document.getElementById("selQuickHealthScriptMode")?.value || "auto_diverse") : "";
       if (!confirm(`🎬 Khởi tạo kịch bản (Template: ${tpl}) cho ${selectedIds.length} sản phẩm đã chọn và đẩy sang Studio chạy Đa Luồng / Đa Tài Khoản?`)) return;
       showProdBanner(`🚀 Đang chuẩn bị kịch bản cho <b>${selectedIds.length} sản phẩm</b> (Template <b>${tpl}</b>) & xếp hàng chạy Đa Luồng...`);
       try {
@@ -524,6 +540,7 @@
           template_name: tpl,
           method: "auto",
           videos_per_character: vpc ? parseInt(vpc, 10) : null,
+          script_mode: sMode,
           force_regenerate_prompts: true,
           auto_run: true,
         });
@@ -1010,12 +1027,14 @@
       }
       if (!inp) return alert("Vui lòng dán Link sản phẩm TikTok hoặc ID sản phẩm!");
       const vpc = document.getElementById("selQuickVideosPerChar")?.value || "";
+      const sMode = isHealthTemplateValue(tpl) ? (document.getElementById("selQuickHealthScriptMode")?.value || "auto_diverse") : "";
       showProdBanner(`🚀 Đang kiểm tra / tự động Crawl sản phẩm và khởi tạo kịch bản theo Template <b>${tpl}</b>...`);
       const res = await apiPost("/api/products-store/create-video", {
         input: inp,
         template_name: tpl,
         method: "auto",
         videos_per_character: vpc ? parseInt(vpc, 10) : null,
+        script_mode: sMode,
         force_regenerate_prompts: true,
         auto_run: true,
       });
@@ -1084,12 +1103,14 @@
     async function createVideoForStoreProduct(pid, autoRun = true) {
       const tpl = document.getElementById("selQuickTemplate")?.value || "Nhà Xưởng";
       const vpc = document.getElementById("selQuickVideosPerChar")?.value || "";
+      const sMode = isHealthTemplateValue(tpl) ? (document.getElementById("selQuickHealthScriptMode")?.value || "auto_diverse") : "";
       showProdBanner(`🎬 Đang tạo kịch bản Template <b>${tpl}</b> và chạy đa luồng cho SP <b>${pid}</b>...`);
       const res = await apiPost("/api/products-store/create-video", {
         input: pid,
         template_name: tpl,
         method: "auto",
         videos_per_character: vpc ? parseInt(vpc, 10) : null,
+        script_mode: sMode,
         force_regenerate_prompts: true,
         auto_run: autoRun,
       });
@@ -3068,6 +3089,7 @@
       const rawInp = (inpEl?.value || "").trim();
       const urlVal = rawInp || "<Link_hoặc_ID_Sản_Phẩm>";
       const codeVal = (document.getElementById("selMarketQuickCode")?.value || "001").trim();
+      if (typeof toggleHealthScriptModeSelectors === "function") toggleHealthScriptModeSelectors();
       const isTs = isTransformStudioTemplate(codeVal);
       const tsMeta = isTs ? findMarketplaceTemplate(codeVal) : null;
       if (inpEl) {
@@ -3126,6 +3148,7 @@
       const rawUrl = (inpEl?.value || "").trim();
       const tplCode = overrideCode || (selMkt?.value || "001").trim();
       const vpc = parseInt(document.getElementById("selMarketQuickVpc")?.value || "3", 10);
+      const mScriptMode = isHealthTemplateValue(tplCode) ? (document.getElementById("selMarketHealthScriptMode")?.value || "auto_diverse") : "";
 
       if (!rawUrl) {
         if (inpEl) {
@@ -3143,6 +3166,7 @@
         template_name: tplCode,
         method: "auto",
         videos_per_character: vpc,
+        script_mode: mScriptMode,
         force_regenerate_prompts: true,
         auto_run: true,
       });

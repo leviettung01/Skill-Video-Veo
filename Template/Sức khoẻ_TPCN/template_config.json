@@ -2,17 +2,17 @@
   "code": "007",
   "id": "suc_khoe_tpcn",
   "folder_name": "Sức khoẻ_TPCN",
-  "name": "Sức Khoẻ & TPCN (Chuyên Gia Tư Vấn Xuyên Suốt • Rep CMT TikTok)",
-  "subtitle": "4 cảnh 10s nối mạch · Tích chọn Card Rep CMT TikTok · Hậu kỳ cắt khoảng lặng & lặp từ",
-  "badge": "NEW • CHUYÊN GIA SỨC KHOẺ",
+  "name": "Sức Khoẻ & TPCN (6 Khung Kịch Bản AI • Hook Trực Tiếp & Sticker CMT Postfully)",
+  "subtitle": "Hook → Nỗi đau → Giải pháp & Thành phần → Bán hàng 5⭐ · 6 lựa chọn kịch bản AI · Sticker CMT chuẩn Postfully",
+  "badge": "V2.0 • 6 KỊCH BẢN SỨC KHOẺ",
   "category": "Sức Khoẻ / Thực Phẩm Chức Năng / Đông Y",
   "price_label": "349.000đ • Đã Kích Hoạt",
-  "tier_badge": "🩺 HEALTH EXPERT PRO",
+  "tier_badge": "🩺 HEALTH EXPERT PRO V2",
   "author": "Lê Việt Tùng - SkillAutoVeo",
   "zalo": "0915967790",
   "facebook": "https://www.facebook.com/tungbinh.38/",
-  "description": "Template chuyên biệt cho ngành Sức Khoẻ, Thực Phẩm Bảo Vệ Sức Khoẻ (TPCN), Trà Thảo Mộc Đông Y & Dược Mỹ Phẩm: Sử dụng nhân vật Nam Trung Niên giọng Miền Bắc trầm ấm uy tín (NV8), tuỳ chọn mở đầu bằng đọc Comment khách hàng kèm Card Rep CMT TikTok tự động (chuẩn tokcomment.com: tên + avatar ngẫu nhiên) hoặc Hook đánh thẳng nỗi đau triệu chứng. Kịch bản 4 phân cảnh nối câu xuyên suốt, chèn infographic thành phần giữa màn hình, không cần thumbnail, hậu kỳ AI tự phân tích lại giọng nói để cắt khoảng lặng và lọc lặp từ mượt như 1 video quay liền mạch.",
-  "default_videos_per_character": 1,
+  "description": "Template chuyên sâu thế hệ V2.0 cho ngành Sức Khoẻ, Thực Phẩm Bảo Vệ Sức Khoẻ (TPCN), Trà Thảo Mộc Đông Y & Dược Mỹ Phẩm: Tích hợp hệ thống 6 Khung Kịch Bản Chuyển Đổi Cao đầy đủ 4 tầng (Hook → Nỗi đau → Giải pháp & Thành phần → Bằng chứng 5 sao + Trợ giá + Chốt đơn), bao gồm cả 3 dạng Hook Trực Tiếp không cần CMT (Thách đố tự tin, Cảnh báo sai lầm, Điểm danh 3 triệu chứng) và 3 dạng Rep CMT khách hàng (Trách yêu cải thiện nhanh, Tâm sự nỗi khổ khó nói, Hoài nghi lâu năm) kèm Sticker Bình Luận thiết kế chuẩn 100% postfully.app. Nhân vật Nam Trung Niên giọng Bắc uy tín (NV8), hậu kỳ Whisper + RMS tự cắt khoảng lặng & lặp từ mượt như 1 video quay liền mạch.",
+  "default_videos_per_character": 3,
   "preferred_character_keys": [
     "nv8"
   ],
@@ -25,9 +25,51 @@
   "image_model": "Nano Banana 2.1 (BELUGA 2K)",
   "video_model": "Omni 1.1 / 1.2 Flash (Ingredients + Custom Voice UUID + 1080p)",
   "skip_thumbnail": true,
+  "use_ai_script": true,
+  "script_mode": "auto_diverse",
+  "script_mode_options": [
+    {
+      "id": "auto_diverse",
+      "label": "🎲 Đa dạng tự động (Xoay vòng đủ 6 kịch bản: Không CMT + Rep CMT Postfully)"
+    },
+    {
+      "id": "all_no_cmt",
+      "label": "🎯 Chỉ Hook Trực Tiếp — Không CMT (Thách đố / Sai lầm / 3 Triệu chứng)"
+    },
+    {
+      "id": "all_with_cmt",
+      "label": "💬 Chỉ Hook Rep CMT Postfully (Trách yêu / Tâm sự nỗi đau / Hoài nghi)"
+    },
+    {
+      "id": "challenge_dare",
+      "label": "🔥 Kịch bản 1: Thách đố tự tin & Khẳng định trải nghiệm (Không CMT)"
+    },
+    {
+      "id": "reverse_complaint_cmt",
+      "label": "😂 Kịch bản 2: Rep CMT Khách 'Trách yêu' cải thiện nhanh (Sticker Postfully)"
+    },
+    {
+      "id": "pain_confession_cmt",
+      "label": "💬 Kịch bản 3: Rep CMT Tâm sự nỗi khổ khó nói (Sticker Postfully)"
+    },
+    {
+      "id": "skeptic_deal_cmt",
+      "label": "🤝 Kịch bản 4: Rep CMT Hoài nghi lâu năm & Chốt kèo uy tín (Sticker Postfully)"
+    },
+    {
+      "id": "mistake_warning",
+      "label": "⚠️ Kịch bản 5: Cảnh báo sai lầm thói quen hằng ngày (Không CMT)"
+    },
+    {
+      "id": "symptom_checklist",
+      "label": "🩺 Kịch bản 6: Điểm danh 3 triệu chứng báo động trúng tim đen (Không CMT)"
+    }
+  ],
   "enable_comment_hook": true,
-  "comment_card_style": "tiktok_reply_white",
+  "comment_card_style": "postfully_reply",
   "comment_header_lang": "vi",
+  "comment_pos_x": "48",
+  "comment_pos_y": 840,
   "postprocess_speech_continuity": true,
   "max_internal_pause_sec": 0.35,
   "overlay_layout": "top_left_compact",
@@ -36,31 +78,31 @@
   "health_disclaimer_text": "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
   "has_subtitles": true,
   "tags": [
-    "Sức Khoẻ & TPCN",
-    "Card Rep CMT TikTok",
+    "6 Kịch Bản AI Sức Khoẻ",
+    "Hook -> Nỗi Đau -> Giải Pháp -> Bán Hàng",
+    "Sticker CMT Postfully",
+    "Hook Thách Đố Tự Tin",
     "Nam Trung Niên Giọng Bắc",
-    "Nói Xuyên Suốt Liền Mạch",
-    "Cắt Khoảng Lặng & Lặp Từ",
-    "Chuẩn Policy Sức Khoẻ"
+    "Cắt Khoảng Lặng & Lặp Từ"
   ],
   "highlights": [
-    "Tuỳ chọn Tích Bật/Tắt phần giả vờ đọc Comment khách hàng đầu video kèm bộ tạo Card Rep CMT TikTok tự động (tên + avatar ngẫu nhiên chuẩn tokcomment.com)",
-    "Kịch bản độc thoại 4 cảnh × 10s viết liền một mạch câu chữ, ngữ điệu cuối cảnh trước nối trực tiếp sang đầu cảnh sau không bị đứt quãng",
-    "Hậu kỳ Whisper word-timestamps + RMS 10ms tự động cắt khoảng lặng đầu/cuối/giữa câu và cắt bỏ từ bị đọc lặp hoặc đọc vòng lần 2",
-    "Nhân vật Nam Trung Niên Miền Bắc (NV8) cùng 4 bối cảnh Phòng Tư Vấn Thảo Dược, Quầy Dược Sĩ & Bàn Trà Đông Y chuẩn uy tín, không cần chèn Thumbnail"
+    "Hệ thống 6 Khung Kịch Bản AI phong phú (3 khung Hook Trực Tiếp không dùng CMT + 3 khung Rep CMT khách hàng), tự động xoay vòng đa dạng hoặc chọn đích danh từng kiểu trên giao diện",
+    "Đầy đủ 4 mắt xích chuyển đổi đơn hàng thực chiến: (1) Hook giữ chân 3s đầu → (2) Đào sâu Nỗi đau & sai lầm → (3) Giải pháp & Thành phần định lượng → (4) Đánh giá 5 sao + Neo giá trợ giá + Chốt giỏ hàng góc trái",
+    "Sticker Bình Luận TikTok thiết kế chuẩn từng pixel theo postfully.app (4x Supersampling, đuôi thoại vát 45° sát mép trái, avatar tròn #CCD6DD, hỗ trợ Emoji màu tự nhiên)",
+    "Hậu kỳ Whisper word-timestamps + RMS 10ms tự động cắt khoảng lặng đầu/cuối/giữa câu và lọc bỏ từ bị đọc lặp mượt như 1 video quay liền mạch 60 FPS"
   ],
   "workflow_steps": [
     {
       "step": 1,
       "icon": "💊",
-      "title": "Bước 1: Phân Tích Sản Phẩm Sức Khoẻ & Lọc Ảnh Bảng Thành Phần",
-      "detail": "Trích xuất công dụng hỗ trợ, định lượng thảo dược/hoạt chất, liều dùng và lọc ảnh chai/hộp đơn sạch nét (loại bỏ ảnh có mặt người mẫu khác làm nhiễu AI)."
+      "title": "Bước 1: Phân Tích Sản Phẩm Sức Khoẻ & Lọc Ảnh Sạch Không Dính Mặt Người",
+      "detail": "Nhận diện ngành bệnh lý/chăm sóc sức khoẻ (Gan, Ngủ ngon, Đại tràng, Hô hấp, Răng miệng, Nội tiết, Da liễu, Xương khớp...), trích xuất thành phần, giá bán và lọc ảnh hộp đơn sạch nét."
     },
     {
       "step": 2,
-      "icon": "💬",
-      "title": "Bước 2: Sinh Kịch Bản Xuyên Suốt 4 Cảnh & Card Rep Comment TikTok",
-      "detail": "Tự động viết câu hỏi nỗi đau của khách hàng, render Card Rep CMT TikTok (avatar + username ngẫu nhiên) và chia kịch bản liền mạch 40-44 âm tiết/10s chuẩn Policy TPCN."
+      "icon": "🧠",
+      "title": "Bước 2: Chọn Chế Độ Kịch Bản (6 Archetypes) & Render Sticker Postfully",
+      "detail": "Sinh kịch bản 4 tầng (Hook → Nỗi đau → Giải pháp & Thành phần → Bán hàng 5⭐ + Trợ giá) qua AI LLM (KICH_BAN.md) hoặc bộ 9 nhóm ngành chuyên sâu; tự tạo Sticker CMT chuẩn postfully.app khi kịch bản có CMT."
     },
     {
       "step": 3,
@@ -72,33 +114,33 @@
       "step": 4,
       "icon": "✂️",
       "title": "Bước 4: Render Video Có Voice & Hậu Kỳ Cắt Khoảng Lặng + Lọc Lặp Từ",
-      "detail": "Render 4 cảnh 10s bằng giọng Nam Trung Niên Miền Bắc, chạy hậu kỳ phân tích lại voice để cắt khoảng lặng/lặp từ, gắn Card CMT + Bảng thành phần + Sub Karaoke 60 FPS."
+      "detail": "Render 4 cảnh 10s bằng giọng Nam Trung Niên Miền Bắc, chạy hậu kỳ cắt khoảng lặng/lặp từ, gắn Sticker CMT Postfully + Slide thành phần + Sub Karaoke 60 FPS."
     }
   ],
   "scene_breakdown": [
     {
       "scene": 1,
-      "title": "Cảnh 1 (0–10s): ĐỌC COMMENT KHÁCH HÀNG / HOOK NỖI ĐAU & ĐỒNG CẢM TRIỆU CHỨNG",
-      "purpose": "[0.0-5.0s] Đọc nguyên văn CMT tâm sự nỗi đau của khách trên Card Rep CMT TikTok (hoặc vào thẳng triệu chứng) -> [5.0-10.0s] Phản hồi trực diện & chỉ ra nguyên nhân bên trong, mở câu nối sang Cảnh 2.",
-      "camera": "Medium close-up ngang ngực sau bàn tư vấn, mắt nhìn nhẹ vào CMT rồi ngẩng nhìn thẳng camera gật đầu đồng cảm."
+      "title": "Cảnh 1 (0–10s): HOOK BÙNG NỔ (THÁCH ĐỐ / SAI LẦM / 3 TRIỆU CHỨNG / REP CMT POSTFULLY)",
+      "purpose": "Giữ chân ngay 2 giây đầu bằng lời thách đố tự tin, cảnh báo sai lầm, điểm danh triệu chứng hoặc đọc CMT khách 'trách yêu'/tâm sự rồi chuyển mượt sang nỗi đau.",
+      "camera": "Medium close-up ngang ngực sau bàn tư vấn, diễn xuất tay & ánh mắt khớp đúng từng khung kịch bản."
     },
     {
       "scene": 2,
-      "title": "Cảnh 2 (10–20s): NỐI MẠCH GIẢI PHÁP & ĐƯA RA SẢN PHẨM CHÍNH HÃNG",
-      "purpose": "[0.0-3.5s] Nối tiếp vế câu Cảnh 1 khuyên chăm sóc từ gốc -> [3.5-7.0s] Nâng sản phẩm giới thiệu tên & xuất xứ -> [7.0-10.0s] Nêu cơ chế hỗ trợ cốt lõi chuẩn Policy.",
-      "camera": "Giữ nguyên khung hình & ánh sáng Cảnh 1, nâng nhẹ lọ/hộp sản phẩm ngang ngực chỉ vào nhãn, nửa sau bắt đầu hiện ảnh công dụng bên dưới."
+      "title": "Cảnh 2 (10–20s): ĐÀO SÂU NỖI ĐAU & TRAO GIẢI PHÁP CHÍNH HÃNG",
+      "purpose": "[0.0-3.4s] Nối tiếp hậu quả nếu để tình trạng kéo dài -> [3.4-6.8s] Nâng sản phẩm giới thiệu giải pháp chăm sóc từ gốc -> [6.8-10.0s] Nêu cơ chế hỗ trợ cốt lõi.",
+      "camera": "Giữ nguyên khung hình & ánh sáng Cảnh 1, nâng nhẹ lọ/hộp sản phẩm ngang ngực chỉ vào nhãn + hiện Slide góc trên trái."
     },
     {
       "scene": 3,
-      "title": "Cảnh 3 (20–30s): PHÂN TÍCH BẢNG THÀNH PHẦN VÀNG & ĐỘ LÀNH TÍNH",
-      "purpose": "[0.0-3.5s] Điểm mặt các chiết xuất thảo mộc/hoạt chất quý -> [3.5-7.0s] Nêu hàm lượng định lượng rõ ràng trên mỗi khẩu phần -> [7.0-10.0s] Nhấn mạnh sự lành tính, dễ hấp thu.",
-      "camera": "Nhân vật nói đĩnh đạc phía trên kết hợp khung Infographic Bảng thành phần chi tiết hiển thị sắc nét ở trung tâm-dưới màn hình."
+      "title": "Cảnh 3 (20–30s): BẢNG THÀNH PHẦN VÀNG & ĐỘ LÀNH TÍNH AN TOÀN",
+      "purpose": "[0.0-3.5s] Kể tên các chiết xuất thảo mộc/hoạt chất quý -> [3.5-7.0s] Nêu định lượng chuẩn trên bao bì -> [7.0-10.0s] Khẳng định độ lành tính, êm dịu dùng lâu dài.",
+      "camera": "Chuyên gia đếm ngón tay phân tích thành phần đĩnh đạc kết hợp Slide Infographic thành phần góc trên trái."
     },
     {
       "scene": 4,
-      "title": "Cảnh 4 (30–40s): HƯỚNG DẪN SỬ DỤNG HÀNG NGÀY, QUY CÁCH & CHỐT GIỎ HÀNG",
-      "purpose": "[0.0-3.5s] Hướng dẫn liều dùng cụ thể mỗi ngày -> [3.5-7.0s] Nêu tổng số viên/gói dùng trọn tháng tiết kiệm -> [7.0-10.0s] Báo ưu đãi & mời bấm giỏ hàng góc trái.",
-      "camera": "Trở về toàn khung chuyên gia cầm sản phẩm giơ 2 ngón tay hướng dẫn liều dùng và chỉ nhẹ xuống góc trái màn hình."
+      "title": "Cảnh 4 (30–40s): BÁN HÀNG — ĐÁNH GIÁ 5 SAO, NEO GIÁ TRỢ GIÁ & CHỐT GIỎ HÀNG",
+      "purpose": "[0.0-3.3s] Hướng dẫn liều dùng & quy cách dôi tiết kiệm -> [3.3-6.9s] Nêu bằng chứng 5 sao + neo giá gốc & mức trợ giá hời hôm nay -> [6.9-10.0s] Chốt bấm giỏ hàng góc trái.",
+      "camera": "Chuyên gia hướng dẫn liều dùng và chỉ tay thân thiện xuống góc trái màn hình kết thúc trọn vẹn."
     }
   ],
   "background_presets": [
@@ -135,10 +177,10 @@
     {
       "product_id": "1738158146037843775",
       "name": "DrVitality Viên Uống Hỗ Trợ Thanh Lọc Gan 60 Viên Nén (Kế Sữa, Nghệ, Sắn Dây, Axit Amin)",
-      "sub_type": "Thực Phẩm Bảo Vệ Sức Khoẻ Gan • Có Card Rep CMT TikTok"
+      "sub_type": "Thực Phẩm Bảo Vệ Sức Khoẻ Gan • Đa Dạng 6 Khung Kịch Bản AI & Sticker Postfully"
     }
   ],
-  "demo_video_caption": "Demo #007: DrVitality Hỗ Trợ Thanh Lọc Gan — Nam Trung Niên NV8 + Card Rep CMT TikTok + Voice Liền Mạch (1080p 60FPS)",
+  "demo_video_caption": "Demo #007 V2: DrVitality Hỗ Trợ Thanh Lọc Gan — 6 Khung Kịch Bản AI + Sticker CMT Postfully + Voice Liền Mạch (1080p 60FPS)",
   "role_skill_file": "ROLE_SKILL.md",
   "ai_agent_command_example": "Tạo video cho sản phẩm 1738158146037843775 theo template 007",
   "demo_project_ids": [
