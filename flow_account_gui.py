@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-Cửa sổ Python (PyQt6) Quản Lý & Đăng Nhập Đa Tài Khoản Google Flow
-Khởi động tức thì (< 0.5s), đọc/ghi trực tiếp data/google_flow_grok/accounts.json
-và dùng google_flow_auth.py giống hệt grok_video_tool.py.
+Cửa sổ Python (PyQt6) Quản Lý Đa Tài Khoản & Gắn Proxy Riêng (1:1) Google Flow
+Khởi động tức thì (< 0.5s), đọc/ghi trực tiếp data/google_flow_grok/accounts.json,
+tách biệt an toàn `project_id` và `network_proxy`, hỗ trợ gắn Proxy hàng loạt & đồng bộ phiên SIDCC tự động.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -26,6 +27,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -36,6 +38,7 @@ SKILL_DIR = Path(__file__).resolve().parent
 if str(SKILL_DIR) not in sys.path:
     sys.path.insert(0, str(SKILL_DIR))
 
+import account_proxy_router as apr
 import google_flow_auth as gfa
 
 AUTH_ROOT = SKILL_DIR / "data" / "google_flow_grok"
@@ -57,12 +60,18 @@ def _load_accounts() -> list[dict]:
 
 def _save_accounts(rows: list[dict]) -> None:
     AUTH_ROOT.mkdir(parents=True, exist_ok=True)
-    ACCOUNTS_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    for r in rows:
+        if isinstance(r, dict) and _is_google_account(r):
+            proj = apr.extract_clean_project_id(r, DEFAULT_PROJECT_ID)
+            if proj:
+                r["project_id"] = proj
+                r["proxy_url"] = proj
+    apr._atomic_write_json(ACCOUNTS_FILE, rows)
 
 
 def _is_google_account(acc: dict) -> bool:
     name = str(acc.get("name") or "").strip().lower()
-    if name.startswith(("codex", "grok", "xai", "openai")):
+    if name.startswith(("codex", "grok", "xai", "openai", "cliproxy")):
         return False
     return name.startswith(("google", "flow", "veo")) or bool(acc.get("profile_name"))
 
@@ -108,16 +117,24 @@ def _upsert_registry(email: str, prof: str, proj_id: str) -> None:
         matched["project_id"] = proj_id or DEFAULT_PROJECT_ID
         matched["status"] = "ready"
         matched["last_login"] = datetime.now().isoformat()
-        REGISTRY_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        apr._atomic_write_json(REGISTRY_FILE, rows)
     except Exception:
         pass
 
 
-def _check_flow_token_fast(token: str):
-    import httpx
-    def _factory(timeout=12, target_url="", use_proxy=True, **kwargs):
-        return httpx.Client(timeout=timeout, follow_redirects=True, **kwargs)
-    return gfa.check_token(token, _factory)
+def _make_check_flow_token_fn(profile_name: str = ""):
+    def _validator(token: str):
+        import httpx
+        local_px = apr.ensure_local_proxy_forwarder(profile_name, auth_root=AUTH_ROOT) if profile_name else ""
+
+        def _factory(timeout=12, target_url="", use_proxy=True, **kwargs):
+            if local_px and use_proxy:
+                return httpx.Client(timeout=timeout, follow_redirects=True, proxy=local_px, **kwargs)
+            return httpx.Client(timeout=timeout, follow_redirects=True, **kwargs)
+
+        return gfa.check_token(token, _factory)
+
+    return _validator
 
 
 def _persist_flow_state_fast(context, snapshot: Path) -> bool:
@@ -143,7 +160,7 @@ class FastLoginWorker(QThread):
             res = gfa.acquire_session(
                 AUTH_ROOT,
                 self.profile_name,
-                _check_flow_token_fast,
+                _make_check_flow_token_fn(self.profile_name),
                 _persist_flow_state_fast,
                 interactive=True,
                 expected="",
@@ -165,20 +182,39 @@ class FastRefreshWorker(QThread):
     status_sig = pyqtSignal(str, str)
     done_sig = pyqtSignal(int, int)
 
-    def __init__(self, profiles: list[str]):
+    def __init__(self, profiles: list[str], test_proxies: bool = False):
         super().__init__()
         self.profiles = profiles
+        self.test_proxies = test_proxies
 
     def run(self):
         ok_cnt = 0
         exp_cnt = 0
         accs = _load_accounts()
         for prof in self.profiles:
-            self.status_sig.emit(f"🔄 Đang kiểm tra & lấy Cookie mới cho Profile '{prof}'...", "#38bdf8")
+            px_obj = apr.get_account_proxy(prof, auth_root=AUTH_ROOT)
+            if self.test_proxies and px_obj is not None:
+                self.status_sig.emit(f"🧪 [{prof}] Đang kiểm tra kết nối Proxy {px_obj.masked_label()}...", "#38bdf8")
+                t_res = apr.test_proxy_connectivity(px_obj, auth_root=AUTH_ROOT, check_flow=True, timeout=10.0)
+                if not t_res.get("ok"):
+                    exp_cnt += 1
+                    self.status_sig.emit(f"❌ [{prof}] Proxy lỗi: {t_res.get('error')}", "#f87171")
+                    continue
+                apr.set_account_proxy(
+                    prof,
+                    px_obj.canonical_string(),
+                    auth_root=AUTH_ROOT,
+                    exit_ip=str(t_res.get("exit_ip") or ""),
+                    country=str(t_res.get("country") or ""),
+                )
+                accs = _load_accounts()
+
+            px_note = f" qua Proxy {px_obj.host}:{px_obj.port}" if px_obj else " (Mạng gốc)"
+            self.status_sig.emit(f"🔄 [{prof}] Đang đồng bộ Cookie & phiên SIDCC{px_note}...", "#38bdf8")
             res = gfa.acquire_session(
                 AUTH_ROOT,
                 prof,
-                _check_flow_token_fast,
+                _make_check_flow_token_fn(prof),
                 _persist_flow_state_fast,
                 interactive=False,
                 expected="",
@@ -189,26 +225,76 @@ class FastRefreshWorker(QThread):
                 proj_id = res.project or DEFAULT_PROJECT_ID
                 for a in accs:
                     if _is_google_account(a) and _profile_for_acc(a).lower() == prof.lower():
+                        eff_proj = proj_id or apr.extract_clean_project_id(a, DEFAULT_PROJECT_ID)
                         a["api_key"] = res.token
                         a["auth_state"] = "ready"
                         a["auth_revision"] = time.time_ns()
                         if email:
                             a["google_email"] = email
                             a["name"] = f"Google_{email}"
-                        if proj_id:
-                            a["proxy_url"] = proj_id
-                        _upsert_registry(email, prof, proj_id)
+                        if eff_proj:
+                            a["project_id"] = eff_proj
+                            a["proxy_url"] = eff_proj
+                        _upsert_registry(email, prof, eff_proj)
             else:
                 exp_cnt += 1
         _save_accounts(accs)
         self.done_sig.emit(ok_cnt, exp_cnt)
 
 
+class BulkProxyDialog(QDialog):
+    """Hộp thoại dán danh sách Proxy tĩnh (1 dòng / 1 tài khoản) để gắn tự động 1:1."""
+
+    def __init__(self, parent, profiles: list[str]):
+        super().__init__(parent)
+        self.setWindowTitle("📋 Gắn Proxy Tĩnh Hàng Loạt (1 Proxy : 1 Tài Khoản)")
+        self.resize(660, 420)
+        self.setStyleSheet("""
+            QDialog { background-color: #0f172a; color: #f8fafc; font-family: 'Segoe UI', sans-serif; }
+            QPlainTextEdit { background-color: #090d16; border: 1px solid #475569; border-radius: 6px; padding: 8px; color: #e2e8f0; font-family: Consolas, monospace; font-size: 12.5px; }
+            QPushButton { border-radius: 6px; padding: 8px 14px; font-weight: bold; font-size: 12px; }
+        """)
+        lay = QVBoxLayout(self)
+        info = QLabel(
+            f"Đang có <b>{len(profiles)}</b> tài khoản Google Flow ({', '.join(profiles[:6])}{'...' if len(profiles) > 6 else ''}).<br>"
+            "Dán mỗi dòng 1 Proxy tĩnh VN theo bất kỳ định dạng nào:<br>"
+            "<code style='color:#38bdf8;'>ip:port:user:pass</code> &nbsp;|&nbsp; "
+            "<code style='color:#38bdf8;'>http://user:pass@ip:port</code> &nbsp;|&nbsp; "
+            "<code style='color:#38bdf8;'>socks5://user:pass@ip:port</code>"
+        )
+        info.setWordWrap(True)
+        info.setStyleSheet("font-size: 12px; color: #cbd5e1; line-height: 1.45;")
+        lay.addWidget(info)
+
+        self.editor = QPlainTextEdit()
+        self.editor.setPlaceholderText(
+            "113.161.42.10:8080:user1:pass1\n"
+            "14.232.118.25:8080:user2:pass2\n"
+            "socks5://user3:pass3@27.72.55.90:1080"
+        )
+        lay.addWidget(self.editor, stretch=1)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_cancel = QPushButton("Hủy")
+        btn_cancel.setStyleSheet("background-color: #334155; color: #e2e8f0;")
+        btn_cancel.clicked.connect(self.reject)
+        btn_ok = QPushButton("✅ Gắn Lần Lượt 1:1 Cho Các Tài Khoản")
+        btn_ok.setStyleSheet("background-color: #16a34a; color: white;")
+        btn_ok.clicked.connect(self.accept)
+        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(btn_ok)
+        lay.addLayout(btn_row)
+
+    def get_lines(self) -> list[str]:
+        return [ln.strip() for ln in self.editor.toPlainText().splitlines() if ln.strip()]
+
+
 class GoogleFlowAccountWindow(QMainWindow):
     def __init__(self, initial_profile: str = "", auto_start_login: bool = False):
         super().__init__()
-        self.setWindowTitle("🐍 Quản Lý & Đăng Nhập Đa Tài Khoản Google Flow (Python Desktop Tool)")
-        self.resize(840, 560)
+        self.setWindowTitle("🐍 Quản Lý Đa Tài Khoản & Proxy Riêng (1:1) Google Flow")
+        self.resize(980, 620)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
 
         self.login_worker = None
@@ -232,42 +318,47 @@ class GoogleFlowAccountWindow(QMainWindow):
         hdr.setObjectName("card")
         hdr_lay = QVBoxLayout(hdr)
         hdr_lay.setContentsMargins(14, 12, 14, 12)
-        title_lbl = QLabel("🌐 CÔNG CỤ PYTHON QUẢN LÝ & ĐĂNG NHẬP ĐA TÀI KHOẢN GOOGLE FLOW")
+        title_lbl = QLabel("🌐 QUẢN LÝ ĐA TÀI KHOẢN GOOGLE FLOW & GẮN PROXY TĨNH RIÊNG (1:1 CHỐNG LIMIT)")
         title_lbl.setStyleSheet("font-size: 14px; font-weight: 800; color: #38bdf8;")
         hdr_lay.addWidget(title_lbl)
 
         desc_lbl = QLabel(
-            "• Mỗi tài khoản Google Flow có 1 Profile Chrome ĐỘC LẬP riêng biệt (lưu tại data/google_flow_grok/native_profiles/<tên_profile>).\n"
-            "• Extension giải Captcha (LeVietTung_autoveo) chạy ở 1 Profile Chrome RIÊNG ('captcha_bridge_solver'), KHÔNG cần login tài khoản Google nào, chỉ treo để giải reCAPTCHA!\n"
-            "• Bấm '➕ Tạo Profile & Mở Chrome Đăng Nhập' -> Đăng nhập Google Flow 1 lần -> Đóng cửa sổ Chrome đó để lưu Cookie vĩnh viễn."
+            "• Mỗi tài khoản có 1 Profile Chrome ĐỘC LẬP (`native_profiles/<tên_profile>`) + 1 Proxy Tĩnh riêng (HTTP hoặc SOCKS5 có user:pass, chống rò WebRTC).\n"
+            "• Các tài khoản đã đăng nhập sẵn ở VN gắn Proxy tĩnh VN vào là chạy được ngay KHÔNG cần login lại (bấm '🧪 Test Proxy & Đồng Bộ' để khớp SIDCC).\n"
+            "• Khi chạy Render Đa Luồng, cả Trình duyệt lẫn luồng Tải/Poll của từng tài khoản đều đi xuyên suốt qua đúng IP Proxy riêng của tài khoản đó."
         )
         desc_lbl.setStyleSheet("font-size: 11.5px; color: #cbd5e1; line-height: 1.4;")
         hdr_lay.addWidget(desc_lbl)
 
         act_row = QHBoxLayout()
         self.prof_inp = QLineEdit()
-        self.prof_inp.setPlaceholderText("Nhập tên Profile Chrome mới (VD: flow_acc_2, leviettung05)...")
+        self.prof_inp.setPlaceholderText("Nhập tên Profile Chrome mới (VD: flow_acc_9, leviettung05)...")
         self.prof_inp.setText(initial_profile or self._suggest_next_profile())
         act_row.addWidget(self.prof_inp, stretch=1)
 
         btn_add_open = QPushButton("➕ Tạo Profile & Mở Chrome Đăng Nhập")
-        btn_add_open.setStyleSheet("background-color: #16a34a; color: white; padding: 8px 14px;")
+        btn_add_open.setStyleSheet("background-color: #16a34a; color: white; padding: 8px 12px;")
         btn_add_open.clicked.connect(self.on_click_login_from_input)
         act_row.addWidget(btn_add_open)
 
-        btn_bulk_check = QPushButton("🔄 Tự Lấy Cookie Mới (Tất Cả)")
-        btn_bulk_check.setStyleSheet("background-color: #2563eb; color: white; padding: 8px 14px;")
-        btn_bulk_check.clicked.connect(self.do_bulk_refresh)
-        act_row.addWidget(btn_bulk_check)
+        btn_bulk_proxy = QPushButton("📋 Gắn Proxy Hàng Loạt (1:1)")
+        btn_bulk_proxy.setStyleSheet("background-color: #0d9488; color: white; padding: 8px 12px;")
+        btn_bulk_proxy.clicked.connect(self.on_click_bulk_proxy)
+        act_row.addWidget(btn_bulk_proxy)
 
-        btn_ext_solver = QPushButton("🧩 Mở Chrome Riêng Treo Extension Captcha (Không Login)")
-        btn_ext_solver.setStyleSheet("background-color: #d97706; color: white; padding: 8px 12px;")
-        btn_ext_solver.clicked.connect(self.open_captcha_solver_chrome)
-        act_row.addWidget(btn_ext_solver)
+        btn_test_all_px = QPushButton("🧪 Test Proxy & Đồng Bộ Tất Cả")
+        btn_test_all_px.setStyleSheet("background-color: #2563eb; color: white; padding: 8px 12px;")
+        btn_test_all_px.clicked.connect(lambda: self.do_bulk_refresh(test_proxies=True))
+        act_row.addWidget(btn_test_all_px)
+
+        btn_bulk_check = QPushButton("🔄 Lấy Cookie Mới")
+        btn_bulk_check.setStyleSheet("background-color: #475569; color: white; padding: 8px 10px;")
+        btn_bulk_check.clicked.connect(lambda: self.do_bulk_refresh(test_proxies=False))
+        act_row.addWidget(btn_bulk_check)
 
         hdr_lay.addLayout(act_row)
 
-        self.status_lbl = QLabel("✅ Sẵn sàng. Nhập tên Profile rồi bấm '➕ Tạo Profile & Mở Chrome Đăng Nhập'.")
+        self.status_lbl = QLabel("✅ Sẵn sàng. Gắn Proxy riêng cho từng tài khoản hoặc bấm '🧪 Test Proxy & Đồng Bộ Tất Cả'.")
         self.status_lbl.setWordWrap(True)
         self.status_lbl.setStyleSheet(
             "background-color: #090d16; border: 1px solid #334155; border-radius: 6px; padding: 8px 10px; color: #a5f3fc; font-weight: bold; font-size: 12px;"
@@ -279,7 +370,7 @@ class GoogleFlowAccountWindow(QMainWindow):
         list_card.setObjectName("card")
         list_lay = QVBoxLayout(list_card)
         list_lay.setContentsMargins(12, 12, 12, 12)
-        lbl_list_title = QLabel("📋 DANH SÁCH TÀI KHOẢN GOOGLE FLOW ĐANG CÓ")
+        lbl_list_title = QLabel("📋 DANH SÁCH TÀI KHOẢN GOOGLE FLOW & TRẠNG THÁI PROXY RIÊNG")
         lbl_list_title.setStyleSheet("font-weight: 800; font-size: 13px; color: #fbbf24;")
         list_lay.addWidget(lbl_list_title)
 
@@ -324,36 +415,55 @@ class GoogleFlowAccountWindow(QMainWindow):
         self.prof_inp.setText(clean_prof)
         self.start_google_login(clean_prof)
 
-    def open_captcha_solver_chrome(self):
+    def on_click_bulk_proxy(self):
         self._clear_topmost()
-        solver_dir = (AUTH_ROOT / "native_profiles" / "captcha_bridge_solver").resolve()
-        solver_dir.mkdir(parents=True, exist_ok=True)
-        gfa._ensure_chrome_profile_display_name(solver_dir, "🧩 Captcha Bridge Solver (Không Login)")
-        exe = gfa.find_system_chrome()
-        if not exe:
-            QMessageBox.warning(self, "Lỗi", "Không tìm thấy Google Chrome trên máy tính!")
+        accs = [a for a in _load_accounts() if _is_google_account(a)]
+        profs = [_profile_for_acc(a) for a in accs]
+        if not profs:
+            QMessageBox.warning(self, "Thông báo", "Chưa có tài khoản Google Flow nào để gắn Proxy!")
             return
-        ext_dir = (SKILL_DIR / "Extension Recapcha" / "LeVietTung_autoveo").resolve()
-        cmd = [
-            str(exe),
-            f"--user-data-dir={solver_dir}",
-            "--profile-directory=Default",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--new-window",
-        ]
-        if ext_dir.is_dir():
-            cmd.extend([
-                f"--disable-extensions-except={ext_dir}",
-                f"--load-extension={ext_dir}",
-            ])
-        cmd.append("https://flow.google.com/about")
-        subprocess.Popen(cmd, cwd=str(SKILL_DIR))
-        self.set_status(
-            "🧩 Đã mở Profile Chrome RIÊNG BIỆT 'captcha_bridge_solver' gắn sẵn Extension LeVietTung_autoveo! "
-            "Không cần đăng nhập tài khoản nào trong cửa sổ này — chỉ để treo giải Captcha.",
-            "#fbbf24",
+        dlg = BulkProxyDialog(self, profs)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            lines = dlg.get_lines()
+            if not lines:
+                return
+            try:
+                assigned = apr.bulk_assign_proxies_to_accounts(lines, target_profiles=profs, auth_root=AUTH_ROOT)
+                self.draw_accounts_list()
+                self.set_status(
+                    f"✅ Đã gắn Proxy 1:1 cho {len(assigned)}/{len(profs)} tài khoản! "
+                    "Bấm '🧪 Test Proxy & Đồng Bộ Tất Cả' để kiểm tra IP và khớp phiên ngay.",
+                    "#4ade80",
+                )
+            except Exception as exc:
+                QMessageBox.warning(self, "Lỗi định dạng Proxy", str(exc))
+
+    def edit_single_proxy(self, prof_name: str):
+        self._clear_topmost()
+        cur_raw = apr.get_account_proxy_raw(prof_name, auth_root=AUTH_ROOT)
+        text, ok = QInputDialog.getText(
+            self,
+            f"🛡️ Gắn Proxy Tĩnh Cho '{prof_name}'",
+            "Nhập Proxy (ip:port:user:pass, http://user:pass@ip:port, socks5://...) — để trống để gỡ Proxy:",
+            QLineEdit.EchoMode.Normal,
+            cur_raw,
         )
+        if not ok:
+            return
+        clean = str(text or "").strip()
+        try:
+            parsed = apr.set_account_proxy(prof_name, clean, auth_root=AUTH_ROOT)
+            self.draw_accounts_list()
+            if parsed:
+                self.set_status(
+                    f"🛡️ [{prof_name}] Đã lưu Proxy {parsed.masked_label()}! Đang kiểm tra kết nối & đồng bộ phiên...",
+                    "#38bdf8",
+                )
+                self.do_single_refresh(prof_name, test_proxy=True)
+            else:
+                self.set_status(f"🌐 [{prof_name}] Đã gỡ Proxy — sử dụng mạng gốc của máy.", "#cbd5e1")
+        except Exception as exc:
+            QMessageBox.warning(self, "Sai định dạng Proxy", str(exc))
 
     def open_chrome_normal(self, prof_name: str):
         self._clear_topmost()
@@ -364,10 +474,15 @@ class GoogleFlowAccountWindow(QMainWindow):
         if not exe:
             QMessageBox.warning(self, "Lỗi", "Không tìm thấy Google Chrome trên máy tính!")
             return
-        cmd = gfa.native_login_command(str(exe), pdir)
-        subprocess.Popen(cmd, cwd=str(SKILL_DIR))
+        cmd = gfa.native_login_command(str(exe), pdir, auth_root=AUTH_ROOT)
+        clean_env = os.environ.copy()
+        for _pk in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+            clean_env.pop(_pk, None)
+        subprocess.Popen(cmd, cwd=str(SKILL_DIR), env=clean_env)
+        px = apr.get_account_proxy(prof_name, auth_root=AUTH_ROOT)
+        px_lbl = f" (đi qua {px.masked_label()})" if px else " (mạng gốc)"
         self.set_status(
-            f"🌐 Đã mở cửa sổ Chrome độc lập cho Profile '{prof_name}'! "
+            f"🌐 Đã mở cửa sổ Chrome độc lập cho Profile '{prof_name}'{px_lbl}! "
             "Sau khi đăng nhập/kiểm tra xong, hãy đóng cửa sổ Chrome đó để lưu Cookie.",
             "#4ade80",
         )
@@ -379,12 +494,13 @@ class GoogleFlowAccountWindow(QMainWindow):
         pdir, _ = gfa.profile_paths(AUTH_ROOT, prof_clean)
         pdir.mkdir(parents=True, exist_ok=True)
 
-        # Đảm bảo tài khoản xuất hiện ngay trong danh sách
         accs = _load_accounts()
         if not any(_is_google_account(a) and _profile_for_acc(a).lower() == prof_clean.lower() for a in accs):
             accs.append({
                 "name": f"Google_{prof_clean}",
+                "project_id": DEFAULT_PROJECT_ID,
                 "proxy_url": DEFAULT_PROJECT_ID,
+                "network_proxy": apr.get_account_proxy_raw(prof_clean, auth_root=AUTH_ROOT),
                 "api_key": "",
                 "active": True,
                 "profile_name": prof_clean,
@@ -395,8 +511,10 @@ class GoogleFlowAccountWindow(QMainWindow):
             _save_accounts(accs)
             self.draw_accounts_list()
 
+        px = apr.get_account_proxy(prof_clean, auth_root=AUTH_ROOT)
+        px_msg = f" qua Proxy {px.masked_label()}" if px else ""
         self.set_status(
-            f"🔍 Đang mở Chrome cho Profile '{prof_clean}'... Hãy đăng nhập Google Flow rồi ĐÓNG cửa sổ Chrome đó để lưu Cookie!",
+            f"🔍 Đang mở Chrome cho Profile '{prof_clean}'{px_msg}... Hãy đăng nhập Google Flow rồi ĐÓNG cửa sổ Chrome đó để lưu Cookie!",
             "#a78bfa",
         )
         self.login_worker = FastLoginWorker(prof_clean)
@@ -409,12 +527,14 @@ class GoogleFlowAccountWindow(QMainWindow):
             matched = False
             for a in accs_now:
                 if a.get("name") in (existing_acc_name, acc_name) or _profile_for_acc(a).lower() == prof_clean.lower():
+                    keep_proj = eff_proj or apr.extract_clean_project_id(a, DEFAULT_PROJECT_ID)
                     a["name"] = acc_name
                     a["google_email"] = email
                     a["api_key"] = token
                     a["auth_revision"] = time.time_ns()
                     a["auth_state"] = "ready"
-                    a["proxy_url"] = eff_proj
+                    a["project_id"] = keep_proj
+                    a["proxy_url"] = keep_proj
                     a["profile_name"] = prof_clean
                     a["active"] = True
                     matched = True
@@ -422,7 +542,9 @@ class GoogleFlowAccountWindow(QMainWindow):
             if not matched:
                 accs_now.append({
                     "name": acc_name,
+                    "project_id": eff_proj,
                     "proxy_url": eff_proj,
+                    "network_proxy": apr.get_account_proxy_raw(prof_clean, auth_root=AUTH_ROOT),
                     "api_key": token,
                     "active": True,
                     "profile_name": prof_clean,
@@ -445,14 +567,19 @@ class GoogleFlowAccountWindow(QMainWindow):
         self.login_worker.error_sig.connect(on_error)
         self.login_worker.start()
 
-    def do_bulk_refresh(self):
+    def do_bulk_refresh(self, test_proxies: bool = False):
         accs = [a for a in _load_accounts() if _is_google_account(a)]
         if not accs:
             QMessageBox.warning(self, "Thông báo", "Chưa có tài khoản Google Flow nào!")
             return
         profs = [_profile_for_acc(a) for a in accs]
-        self.set_status("🔄 Đang kiểm tra & tự động lấy Cookie mới cho tất cả Profile...", "#38bdf8")
-        self.refresh_worker = FastRefreshWorker(profs)
+        self.set_status(
+            "🧪 Đang kiểm tra kết nối Proxy & đồng bộ phiên Google Flow cho toàn bộ tài khoản..."
+            if test_proxies
+            else "🔄 Đang kiểm tra & tự động lấy Cookie mới cho tất cả Profile...",
+            "#38bdf8",
+        )
+        self.refresh_worker = FastRefreshWorker(profs, test_proxies=test_proxies)
         self.refresh_worker.status_sig.connect(lambda t, c: self.set_status(t, c))
 
         def on_done(ok_cnt: int, exp_cnt: int):
@@ -460,19 +587,24 @@ class GoogleFlowAccountWindow(QMainWindow):
             if exp_cnt == 0:
                 self.set_status(f"✅ Tất cả {ok_cnt} tài khoản Google Flow đều sẵn sàng!", "#4ade80")
             else:
-                self.set_status(f"⚠️ {ok_cnt} tài khoản OK, {exp_cnt} tài khoản cần bấm '🔑 Đăng Nhập & Bắt Cookie'.", "#fbbf24")
+                self.set_status(
+                    f"⚠️ {ok_cnt} tài khoản OK, {exp_cnt} tài khoản lỗi Proxy hoặc cần kiểm tra lại phiên.",
+                    "#fbbf24",
+                )
 
         self.refresh_worker.done_sig.connect(on_done)
         self.refresh_worker.start()
 
-    def do_single_refresh(self, prof: str):
-        self.refresh_worker = FastRefreshWorker([prof])
+    def do_single_refresh(self, prof: str, test_proxy: bool = False):
+        self.refresh_worker = FastRefreshWorker([prof], test_proxies=test_proxy)
         self.refresh_worker.status_sig.connect(lambda t, c: self.set_status(t, c))
         self.refresh_worker.done_sig.connect(
             lambda ok_c, _: (
                 self.draw_accounts_list(),
                 self.set_status(
-                    f"✅ Đã làm mới Cookie cho Profile '{prof}'!" if ok_c > 0 else f"⚠️ Profile '{prof}' cần bấm '🔑 Đăng Nhập' 1 lần.",
+                    f"✅ Profile '{prof}' sẵn sàng (Proxy & Cookie đã khớp)!"
+                    if ok_c > 0
+                    else f"⚠️ Profile '{prof}' lỗi kết nối Proxy hoặc cần bấm '🌐 Mở Chrome' kiểm tra 1 lần.",
                     "#4ade80" if ok_c > 0 else "#fbbf24",
                 ),
             )
@@ -508,25 +640,47 @@ class GoogleFlowAccountWindow(QMainWindow):
             state_badge = "✅ Đã có Token & Cookie" if has_tok else ("🍪 Đã có Cookie" if has_cookie else "⚠️ Cần Login 1 lần")
             badge_col = "#4ade80" if (has_tok or has_cookie) else "#fbbf24"
             a_name = str(acc.get("name") or f"Google_{prof}")
+            proj_id = apr.extract_clean_project_id(acc, DEFAULT_PROJECT_ID)
+            proj_short = (proj_id[:8] + "...") if len(proj_id) > 12 else (proj_id or "auto")
+
+            px = apr.get_account_proxy(prof, auth_root=AUTH_ROOT)
+            exit_ip = str(acc.get("proxy_exit_ip") or "").strip()
+            country = str(acc.get("proxy_country") or "").strip()
+            if px:
+                ip_part = f" • Exit IP: <b style='color:#34d399;'>{exit_ip}</b> [{country or '?'}]" if exit_ip else " • <i>Chưa test IP</i>"
+                px_html = f"<span style='color:#38bdf8; font-weight:bold;'>🛡️ {px.masked_label()}</span>{ip_part}"
+            else:
+                px_html = "<span style='color:#64748b;'>🌐 Mạng gốc (Chưa gắn Proxy riêng)</span>"
+
+            credits_val = acc.get("credits")
+            cr_html = f" | Credits: <b style='color:#a78bfa;'>{credits_val:,}</b>" if isinstance(credits_val, int) and credits_val >= 0 else ""
 
             info_lbl = QLabel(
                 f"<b style='color:#f8fafc; font-size:13px;'>🌐 {a_name}</b> "
-                f"<span style='color:{badge_col}; font-weight:bold;'>[{state_badge}]</span><br>"
-                f"<span style='color:#94a3b8; font-size:11px;'>Profile Chrome: <b style='color:#fde68a;'>{prof}</b> | Project: {acc.get('proxy_url') or DEFAULT_PROJECT_ID}</span>"
+                f"<span style='color:{badge_col}; font-weight:bold;'>[{state_badge}]</span>{cr_html}<br>"
+                f"<span style='color:#94a3b8; font-size:11px;'>Profile: <b style='color:#fde68a;'>{prof}</b> | Project: {proj_short} | {px_html}</span>"
             )
             r_lay.addWidget(info_lbl, stretch=1)
+
+            btn_px = QPushButton("🛡️ Proxy")
+            btn_px.setStyleSheet(
+                "background-color: #0f766e; color: white; padding: 5px 10px;"
+                if px else "background-color: #334155; color: #e2e8f0; padding: 5px 10px;"
+            )
+            btn_px.clicked.connect(lambda _, p=prof: self.edit_single_proxy(p))
+            r_lay.addWidget(btn_px)
+
+            btn_test = QPushButton("🧪 Test & Khớp")
+            btn_test.setStyleSheet("background-color: #0284c7; color: white; padding: 5px 10px;")
+            btn_test.clicked.connect(lambda _, p=prof: self.do_single_refresh(p, test_proxy=True))
+            r_lay.addWidget(btn_test)
 
             btn_open = QPushButton("🌐 Mở Chrome")
             btn_open.setStyleSheet("background-color: #059669; color: white; padding: 5px 10px;")
             btn_open.clicked.connect(lambda _, p=prof: self.open_chrome_normal(p))
             r_lay.addWidget(btn_open)
 
-            btn_ref = QPushButton("🔄 Lấy Cookie")
-            btn_ref.setStyleSheet("background-color: #0284c7; color: white; padding: 5px 10px;")
-            btn_ref.clicked.connect(lambda _, p=prof: self.do_single_refresh(p))
-            r_lay.addWidget(btn_ref)
-
-            btn_login = QPushButton("🔑 Login & Bắt Cookie")
+            btn_login = QPushButton("🔑 Login")
             btn_login.setStyleSheet("background-color: #7c3aed; color: white; padding: 5px 10px;")
             btn_login.clicked.connect(lambda _, p=prof, n=a_name: self.start_google_login(p, n))
             r_lay.addWidget(btn_login)
@@ -536,10 +690,10 @@ class GoogleFlowAccountWindow(QMainWindow):
             cb.setChecked(is_act)
             cb.setStyleSheet("color: #cbd5e1; font-weight: bold;")
 
-            def on_toggle(state, target_name=a_name):
+            def on_toggle(state, target_prof=prof):
                 all_a = _load_accounts()
                 for a2 in all_a:
-                    if a2.get("name") == target_name:
+                    if _is_google_account(a2) and _profile_for_acc(a2).lower() == target_prof.lower():
                         a2["active"] = bool(state)
                         break
                 _save_accounts(all_a)

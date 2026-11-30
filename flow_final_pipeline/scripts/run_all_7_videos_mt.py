@@ -11,6 +11,7 @@ import threading
 import urllib.parse
 import subprocess
 import concurrent.futures
+import contextlib
 from PIL import Image
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -40,6 +41,10 @@ try:
     import engine_settings_manager as _esm
 except Exception:
     _esm = None
+try:
+    import account_proxy_router as _apr
+except Exception:
+    _apr = None
 
 ALL_PIDS = [
     "1738086213622335480",
@@ -164,6 +169,10 @@ _EXT_LAST_RESET_TS = [0.0]
 _ACC_TMT_STREAK = {}
 _ACC_LAST_RPC_TS = {}
 _GLOBAL_LAST_GEN_RPC_TS = [0.0]
+_BUCKET_LAST_GEN_RPC_TS = {}
+_ISOLATE_PER_ACC_CTX = [True]
+_AUTO_SYNC_ACC_VOICES = [True]
+_PROXY_HEALTH_CACHE = {}
 _ACC_LOCKS_GUARD = threading.Lock()
 _SPRCAD_CONSEC_FAILS = [0]
 _SPRCAD_SKIP_UNTIL = [0.0]
@@ -171,6 +180,49 @@ _SPRCAD_LOCK = threading.Lock()
 _ACC_PAGE_LOCKS = {}
 _ACC_COOKIE_MAP = {}
 _FLOW_SITEKEY = "6LdsFiUsAAAAAIjVDZcuLhaHiDn5nnHVXVRQGeMV"
+
+
+def _rate_bucket_for_prof(prof_name: str = "") -> str:
+    if _apr is not None and prof_name:
+        try:
+            return _apr.get_rate_bucket_for_profile(prof_name)
+        except Exception:
+            pass
+    return "_direct_ip"
+
+
+@contextlib.contextmanager
+def _open_cffi_session(prof_name: str = ""):
+    proxies = None
+    if _apr is not None and prof_name:
+        try:
+            proxies = _apr.get_requests_proxies_for_profile(prof_name)
+        except Exception:
+            proxies = None
+    kwargs = {"impersonate": "chrome131"}
+    if proxies:
+        kwargs["proxies"] = proxies
+    with cffi_requests.Session(**kwargs) as sess:
+        yield sess
+
+
+def _verify_prof_proxy_alive(prof_name: str) -> tuple:
+    """Fast cached pre-flight check (180s TTL) so dead account proxies fail over cleanly without hanging Chrome."""
+    if _apr is None or not prof_name:
+        return True, ""
+    px = _apr.get_account_proxy(prof_name)
+    if px is None:
+        return True, ""
+    cache_k = px.canonical_string()
+    now_t = time.time()
+    cached = _PROXY_HEALTH_CACHE.get(cache_k)
+    if cached and (now_t - cached[0]) < 180.0:
+        return cached[1], cached[2]
+    res = _apr.test_proxy_connectivity(px, check_flow=False, timeout=7.5)
+    ok_px = bool(res.get("ok") and res.get("exit_ip"))
+    info_px = str(res.get("exit_ip") or "") if ok_px else str(res.get("error") or "proxy_unreachable")
+    _PROXY_HEALTH_CACHE[cache_k] = (now_t, ok_px, info_px)
+    return ok_px, info_px
 
 
 def _get_acc_page_lock(prof_name: str):
@@ -210,9 +262,11 @@ def _eval_flow_rcap(page, action: str, clear_cookie: bool = False):
 
 
 def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_action, cookie_hdr="", prof_name="", use_ext=True):
-    """Execute protected Flow batchexecute RPC via Extension :4000 (+cffi) first, falling back seamlessly to Stealth Playwright."""
+    """Execute protected Flow batchexecute RPC over the account's isolated session & dedicated Proxy IP."""
     eff_ck = str(cookie_hdr or _ACC_COOKIE_MAP.get(prof_name, "") or "").strip()
     acc_key = str(prof_name or "_default").strip() or "_default"
+    b_key = _rate_bucket_for_prof(prof_name)
+    has_own_proxy = b_key.startswith("proxy:")
     br = _EXT_BRIDGE_BOX[0] if use_ext else None
     with _ACC_LOCKS_GUARD:
         now_r = time.time()
@@ -220,20 +274,27 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
             _ACC_TMT_STREAK[acc_key] = 0
         cur_tmt_st = int(_ACC_TMT_STREAK.get(acc_key, 0) or 0)
         acc_ready_r = float(_ACC_LAST_RPC_TS.get(acc_key, 0.0) or 0.0) + 1.3
-        glob_ready_r = (float(_GLOBAL_LAST_GEN_RPC_TS[0] or 0.0) + 5.5) if rpcid != "maseQ" else now_r
-        slot_r = max(now_r, acc_ready_r, glob_ready_r)
+        # Per-IP Bucket stagger: accounts on independent proxies never block each other!
+        if has_own_proxy:
+            bucket_ready_r = (float(_BUCKET_LAST_GEN_RPC_TS.get(b_key, 0.0) or 0.0) + 1.2) if rpcid != "maseQ" else now_r
+        else:
+            bucket_ready_r = (float(_BUCKET_LAST_GEN_RPC_TS.get(b_key, 0.0) or 0.0) + 5.5) if rpcid != "maseQ" else now_r
+        slot_r = max(now_r, acc_ready_r, bucket_ready_r)
         _ACC_LAST_RPC_TS[acc_key] = slot_r
         if rpcid != "maseQ":
+            _BUCKET_LAST_GEN_RPC_TS[b_key] = slot_r
             _GLOBAL_LAST_GEN_RPC_TS[0] = slot_r
         wait_rpc = max(0.0, slot_r - now_r)
     if wait_rpc > 0.05:
         time.sleep(wait_rpc)
 
-    # When Extension reCAPTCHA score is cooling down after UNUSUAL_ACTIVITY, route directly to Stealth Playwright
-    # so accounts keep producing with fresh per-account sessions while Extension resets tabs.
+    # When an account has its own dedicated proxy OR isolated context mode is enabled, execute directly inside
+    # that account's authenticated BrowserContext so Browser IP == Session Cookie IP == HTTP Poll IP 100%!
     ext_in_captcha_cool = (time.time() < float(_EXT_CAPTCHA_COOL_UNTIL[0] or 0.0)) and (page is not None)
+    prefer_isolated_page = (has_own_proxy or _ISOLATE_PER_ACC_CTX[0]) and (page is not None)
     try_ext_first = (
         (br is not None and bool(eff_ck))
+        and not prefer_isolated_page
         and not ext_in_captcha_cool
         and not (cur_tmt_st >= 1 and page is not None)
     )
@@ -242,7 +303,7 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
             tok_ext = br.request_recaptcha_for_account(action=recaptcha_action, timeout=18, account_key=prof_name or "")
             if tok_ext:
                 payload_ext = payload_builder_fn(tok_ext)
-                with cffi_requests.Session(impersonate="chrome131") as s_ext:
+                with _open_cffi_session(prof_name) as s_ext:
                     ok_ext, inner_ext, err_ext = call_flow_rpc_cffi(s_ext, eff_ck, wiz, project_id, rpcid, payload_ext)
                 if ok_ext and isinstance(inner_ext, list):
                     try:
@@ -523,7 +584,8 @@ def poll_ref_image_one(default_cookie_hdr, default_wiz, default_dl_headers, task
     gen_uuid = task["media_uuid"]
     project_id = task["project_id"]
     out_file = task["out_file"]
-    with cffi_requests.Session(impersonate="chrome131") as s:
+    prof_poll = str(task.get("account_name") or task.get("worker_profile") or "").strip()
+    with _open_cffi_session(prof_poll) as s:
         ok_p, inner_p, err_p = call_flow_rpc_cffi(s, cookie_hdr, wiz, project_id, "as29s", [gen_uuid, None, [2]])
         if not ok_p or not isinstance(inner_p, list):
             return f"rpc_err:{str(err_p)[:180]}", None
@@ -598,7 +660,7 @@ def generate_variant_ref_image_in_page(page, wiz, cookie_hdr, dl_headers, task):
     if not ok_sub or not gen_uuid:
         return False, None, err_sub
 
-    with cffi_requests.Session(impersonate="chrome131") as s:
+    with _open_cffi_session(prof_name) as s:
         if not img_url:
             for _ in range(15):
                 time.sleep(2.5)
@@ -690,9 +752,13 @@ def submit_scene_in_page(page, wiz, task):
     voice_id = "" if task.get("_drop_voice_id") else task["voice_id"]
     worker_prof = task.get("worker_profile") or ""
     if voice_id and worker_prof:
+        raw_voice_req = voice_id
         try:
             import character_library_manager as _clm_mt
-            voice_id = _clm_mt.resolve_voice_id_for_account(voice_id, worker_prof)
+            voice_id = _clm_mt.resolve_voice_id_for_account(raw_voice_req, worker_prof)
+            if not voice_id and _AUTO_SYNC_ACC_VOICES[0] and page is not None and hasattr(_clm_mt, "ensure_voice_on_flow_page"):
+                with _get_acc_page_lock(worker_prof):
+                    voice_id = _run_pw_safe(_clm_mt.ensure_voice_on_flow_page, page, raw_voice_req, worker_prof) or ""
         except Exception:
             pass
 
@@ -828,8 +894,9 @@ def poll_and_download_one(default_cookie_hdr, default_wiz, default_dl_headers, t
     project_id = task["project_id"]
     out_mp4 = task["out_mp4"]
     stage = task.get("stage", "upsample_1080p" if str(uid).endswith("_upsampled") else "base_720p")
+    prof_poll_v = str(task.get("account_name") or task.get("worker_profile") or "").strip()
 
-    with cffi_requests.Session(impersonate="chrome131") as s:
+    with _open_cffi_session(prof_poll_v) as s:
         ok_p, inner_p, err_p = call_flow_rpc_cffi(s, cookie_hdr, wiz, project_id, "as29s", [uid, None, [2]])
         if not ok_p or not isinstance(inner_p, list):
             return f"rpc_err:{str(err_p)[:180]}", None
@@ -1022,8 +1089,8 @@ def _resolve_default_flow_pid(prof_name: str = "") -> str:
     return str(getattr(gvt, "DEFAULT_PROJECT_ID", "") or "").strip()
 
 
-def _http_check_flow_cookies(cookies_list: list, target_pid: str = "", timeout_sec: float = 10.0) -> tuple:
-    """Kiểm tra nhanh cookie Google Flow bằng HTTP (không mở Chrome) để loại sớm tài khoản hết hạn."""
+def _http_check_flow_cookies(cookies_list: list, target_pid: str = "", timeout_sec: float = 10.0, prof_name: str = "") -> tuple:
+    """Kiểm tra nhanh cookie Google Flow bằng HTTP qua đúng Proxy của tài khoản (không mở Chrome) để loại sớm tài khoản hết hạn."""
     if not cookies_list:
         return False, "empty_cookies"
     if hasattr(gvt, "filter_flow_cookies"):
@@ -1072,15 +1139,18 @@ def _http_check_flow_cookies(cookies_list: list, target_pid: str = "", timeout_s
         urls.append(f"https://flow.google.com/project/{target_pid}")
     urls.append("https://flow.google.com/")
     ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
+    px_chk = (_apr.get_requests_proxies_for_profile(prof_name) if (_apr is not None and prof_name) else None)
     for idx_u, u in enumerate(urls):
         try:
-            resp = cffi_requests.get(
-                u,
-                headers={"Cookie": hdr, "User-Agent": ua, "Accept": "text/html,application/xhtml+xml"},
-                timeout=timeout_sec,
-                allow_redirects=True,
-                impersonate="chrome131",
-            )
+            req_kw = {
+                "headers": {"Cookie": hdr, "User-Agent": ua, "Accept": "text/html,application/xhtml+xml"},
+                "timeout": timeout_sec,
+                "allow_redirects": True,
+                "impersonate": "chrome131",
+            }
+            if px_chk:
+                req_kw["proxies"] = px_chk
+            resp = cffi_requests.get(u, **req_kw)
             final_url = str(getattr(resp, "url", "") or "")
             if "accounts.google.com" in final_url or "CookieMismatch" in final_url:
                 return False, f"auth_redirect:{final_url[:80]}"
@@ -1322,14 +1392,19 @@ def main():
     MAX_INFLIGHT_PER_ACC = int(eff_flow.get("max_inflight_per_account") or cfg.get("max_inflight_per_account") or 5)
     raw_delay_sec = float(eff_flow.get("submit_delay_sec") or cfg.get("submit_delay_sec") or 4.5)
     SUBMIT_DELAY_SEC = max(4.2, raw_delay_sec) if multi_acc_enabled else max(4.0, raw_delay_sec)
-    GLOBAL_STAGGER_SEC = max(0.85, float(eff_flow.get("global_submit_stagger_sec") or cfg.get("global_submit_stagger_sec") or 0.7))
+    GLOBAL_STAGGER_SEC = max(0.30, float(eff_flow.get("global_submit_stagger_sec") or cfg.get("global_submit_stagger_sec") or 0.7))
     UPSCALE_DL_WORKERS = int(eff_flow.get("upscale_download_workers") or cfg.get("upscale_download_workers") or 6)
+    FLOW_SHARDING_MODE = str(cfg.get("flow_sharding_mode") or "auto").strip().lower()
+    _ISOLATE_PER_ACC_CTX[0] = bool(cfg.get("isolate_per_account_context", True))
+    _AUTO_SYNC_ACC_VOICES[0] = bool(cfg.get("auto_sync_account_voices", True))
+    proxied_cnt = sum(1 for a in active_flow_accs if (_apr is not None and _apr.get_account_proxy(a.get("profile_name") or "") is not None))
     THUMB_FUTURES_BY_KEY.clear()
 
     print(
         f"⚙️ [ENGINE CONFIG] Video Provider={VIDEO_PROVIDER} ({VIDS_MODEL if VIDEO_PROVIDER == 'google_vids' else (FLOW_VIDEO_MODEL or 'flow')}) | "
-        f"FFmpeg Workers={FFMPEG_WORKERS} | Max Gen Inflight={MAX_INFLIGHT} (+{UPSCALE_DL_WORKERS} Upscale/DL) | "
-        f"Delay/TK={SUBMIT_DELAY_SEC}s (Global stagger={GLOBAL_STAGGER_SEC}s) | Active Accounts={len(active_flow_accs)} ({', '.join(a['profile_name'] for a in active_flow_accs)})",
+        f"Sharding={FLOW_SHARDING_MODE} | IsolatedCtx={_ISOLATE_PER_ACC_CTX[0]} | Proxied={proxied_cnt}/{len(active_flow_accs)} | "
+        f"FFmpeg Workers={FFMPEG_WORKERS} | Max Gen Inflight={MAX_INFLIGHT} (PerAcc={MAX_INFLIGHT_PER_ACC}, +{UPSCALE_DL_WORKERS} Upscale/DL) | "
+        f"Delay/TK={SUBMIT_DELAY_SEC}s | Active Accounts={len(active_flow_accs)} ({', '.join(a['profile_name'] for a in active_flow_accs)})",
         flush=True,
     )
 
@@ -2038,11 +2113,13 @@ def main():
                     "--mute-audio",
                     "--no-first-run",
                     "--no-default-browser-check",
+                    *(list(_apr.WEBRTC_PROTECTION_ARGS) if _apr is not None else []),
                 ]
+                launch_kwargs = {"headless": _headless_mode, "args": launch_args, "proxy": {"server": "per-context"}}
                 try:
-                    b = pw.chromium.launch(channel="chrome", headless=_headless_mode, args=launch_args)
+                    b = pw.chromium.launch(channel="chrome", **launch_kwargs)
                 except Exception:
-                    b = pw.chromium.launch(headless=_headless_mode, args=launch_args)
+                    b = pw.chromium.launch(**launch_kwargs)
                 browser_box[0] = b
                 return b
 
@@ -2114,11 +2191,18 @@ def main():
                             pass
                     return []
 
+                ok_px_live, px_live_info = _verify_prof_proxy_alive(prof_name)
+                if not ok_px_live:
+                    px_err = f"Proxy unreachable for {prof_name} ({px_live_info})"
+                    print(f"[SKIP] [{prof_name}] Tạm cách ly do Proxy đứt kết nối ({px_live_info})", flush=True)
+                    _mark_unhealthy(prof_name, px_err, cooldown_sec=120.0)
+                    raise RuntimeError(px_err)
+
                 disk_fresh = _load_fresh_disk_cookies_acc(prof_name)
                 use_cookies = disk_fresh or acc_entry.get("clean_cookies") or clean_cookies
                 if disk_fresh:
                     acc_entry["clean_cookies"] = disk_fresh
-                ok_http, http_info = _http_check_flow_cookies(use_cookies, cand_pids[0] if cand_pids else "")
+                ok_http, http_info = _http_check_flow_cookies(use_cookies, cand_pids[0] if cand_pids else "", prof_name=prof_name)
                 last_rf_ts = _last_acc_refresh_ts.get(prof_name, 0.0)
                 need_prof_refresh = ((not ok_http) or str(http_info or "").startswith("needs_chrome_refresh:")) and ((time.time() - last_rf_ts) >= 90.0)
                 if need_prof_refresh and hasattr(gvt, "_refresh_google_profile"):
@@ -2139,7 +2223,7 @@ def main():
                             if reloaded:
                                 use_cookies = reloaded
                                 acc_entry["clean_cookies"] = reloaded
-                                ok_http, http_info = _http_check_flow_cookies(use_cookies, cand_pids[0] if cand_pids else "")
+                                ok_http, http_info = _http_check_flow_cookies(use_cookies, cand_pids[0] if cand_pids else "", prof_name=prof_name)
                         elif err_rf:
                             print(f"⚠️ [{prof_name}] Auto-refresh cookie cảnh báo: {err_rf}", flush=True)
                     except Exception as ex_rf:
@@ -2153,11 +2237,14 @@ def main():
                 if __import__("re").match(r"^[0-9a-fA-F-]{20,}$", cleaned_pid) and cleaned_pid not in cand_pids:
                     cand_pids.insert(0, cleaned_pid)
 
+                pw_px_acc = _apr.get_playwright_proxy_for_profile(prof_name, for_per_context_browser=True) if _apr is not None else None
+                px_obj_acc = _apr.get_account_proxy(prof_name) if _apr is not None else None
+                px_tag_str = f" | 🛡️ {px_obj_acc.masked_label()}" if px_obj_acc is not None else " | 🌐 Direct"
                 last_err = None
                 for target_pid in cand_pids:
                     target_url = f"https://flow.google.com/project/{target_pid}" if target_pid else "https://flow.google.com/"
                     pid_tag = target_pid[:8] if target_pid else "home"
-                    print(f"✨ [TK: {prof_name}] Connecting reusable Flow context (project {pid_tag})...", flush=True)
+                    print(f"✨ [TK: {prof_name}{px_tag_str}] Connecting isolated Flow context (project {pid_tag})...", flush=True)
                     ctx = None
                     try:
                         b = ensure_browser()
@@ -2167,7 +2254,10 @@ def main():
                             if ver_major.isdigit()
                             else _sanitize_chrome_ua("")
                         )
-                        ctx = b.new_context(viewport={"width": 1280, "height": 800}, user_agent=clean_ua)
+                        ctx_kwargs = {"viewport": {"width": 1280, "height": 800}, "user_agent": clean_ua}
+                        if pw_px_acc:
+                            ctx_kwargs["proxy"] = pw_px_acc
+                        ctx = b.new_context(**ctx_kwargs)
                         if hasattr(ctx, "profile_name"):
                             ctx.profile_name = prof_name
                         if hasattr(gvt, "inject_stealth_scripts"):
@@ -2796,9 +2886,12 @@ def main():
                             with STATE_LOCK:
                                 THUMB_FUTURES_BY_KEY.pop((th_pid, th_vk), None)
                             return {"ok": False, "deferred": True, "error": "account_cooling"}
+                b_th_key = _rate_bucket_for_prof(th_prof)
+                th_stagger = 1.2 if b_th_key.startswith("proxy:") else 5.5
                 with _ACC_LOCKS_GUARD:
                     now_g = time.time()
-                    slot_g = max(now_g, float(_GLOBAL_LAST_GEN_RPC_TS[0] or 0.0) + 5.5)
+                    slot_g = max(now_g, float(_BUCKET_LAST_GEN_RPC_TS.get(b_th_key, 0.0) or 0.0) + th_stagger)
+                    _BUCKET_LAST_GEN_RPC_TS[b_th_key] = slot_g
                     _GLOBAL_LAST_GEN_RPC_TS[0] = slot_g
                     wait_g = max(0.0, slot_g - now_g)
                 if wait_g > 0.05:
@@ -2814,7 +2907,9 @@ def main():
                     ) if _esm else {"ok": False, "error": "Thumbnail engine unavailable"}
                 finally:
                     with _ACC_LOCKS_GUARD:
-                        _GLOBAL_LAST_GEN_RPC_TS[0] = max(float(_GLOBAL_LAST_GEN_RPC_TS[0] or 0.0), time.time())
+                        now_fin_th = time.time()
+                        _BUCKET_LAST_GEN_RPC_TS[b_th_key] = max(float(_BUCKET_LAST_GEN_RPC_TS.get(b_th_key, 0.0) or 0.0), now_fin_th)
+                        _GLOBAL_LAST_GEN_RPC_TS[0] = max(float(_GLOBAL_LAST_GEN_RPC_TS[0] or 0.0), now_fin_th)
                 if res.get("ok"):
                     print(f"🖼️ Thumbnail AI saved ({th_prof}): {res.get('thumbnail_path')}", flush=True)
                     safe_sync_ui()
@@ -2950,7 +3045,8 @@ def main():
                 if not pending_queue:
                     return None
                 last_acc_t = acc_last_submit_ts.get(prof_name.lower(), 0.0)
-                if last_acc_t > 0.0 and (now_q - last_acc_t) < SUBMIT_DELAY_SEC:
+                eff_acc_delay = SUBMIT_DELAY_SEC + ((sum(ord(c) for c in prof_name) % 7) * 0.25)
+                if last_acc_t > 0.0 and (now_q - last_acc_t) < eff_acc_delay:
                     return None
                 # Single-probe recovery: if account is in [8] streak >= 1, allow only 1 worker to probe until healthy
                 if int(rate_limit_streak.get(prof_name, 0) or 0) >= 1 and any(
@@ -2977,11 +3073,28 @@ def main():
                     if tk.get("_sub_prof") == prof_name
                     and tk.get("type") not in ("upsample_1080p", "upsample_ref_2k", "thumb_img")
                 )
-                busy_other_variants = {
-                    (tk_v.get("pid"), tk_v.get("v_key"))
-                    for tk_v in in_submit_tasks.values()
-                    if tk_v.get("_sub_prof") != prof_name and tk_v.get("type") == "vid_scene"
+                distinct_active_variants = {
+                    (qv.get("pid"), qv.get("v_key"))
+                    for qv in list(pending_queue) + list(in_submit_tasks.values())
+                    if qv.get("type") in ("ref_img", "vid_scene")
                 }
+                healthy_w_cnt = sum(
+                    1 for pw_p in active_worker_profiles
+                    if pw_p not in quota_exhausted_accounts and not _is_prof_cooling(pw_p, now_q)
+                )
+                allow_turbo_shard = (
+                    FLOW_SHARDING_MODE == "turbo_scene_shard"
+                    or (FLOW_SHARDING_MODE == "auto" and healthy_w_cnt > 1 and len(distinct_active_variants) < healthy_w_cnt)
+                )
+                busy_other_variants = (
+                    set()
+                    if allow_turbo_shard
+                    else {
+                        (tk_v.get("pid"), tk_v.get("v_key"))
+                        for tk_v in in_submit_tasks.values()
+                        if tk_v.get("_sub_prof") != prof_name and tk_v.get("type") == "vid_scene"
+                    }
+                )
                 busy_same_acc_unready = {
                     (tk_v.get("pid"), tk_v.get("v_key"))
                     for tk_v in in_submit_tasks.values()
@@ -3059,10 +3172,10 @@ def main():
                     if is_affinity and vk_pair not in busy_other_variants and vk_pair not in busy_same_acc_unready:
                         if tier1_idx is None:
                             tier1_idx = idx_q
-                    elif (not owned_by_healthy_other) and vk_pair not in busy_other_variants and vk_pair not in busy_same_acc_unready:
+                    elif (allow_turbo_shard or not owned_by_healthy_other) and vk_pair not in busy_other_variants and vk_pair not in busy_same_acc_unready:
                         if tier2_idx is None:
                             tier2_idx = idx_q
-                    else:
+                    elif FLOW_SHARDING_MODE != "variant_affinity":
                         if tier3_idx is None:
                             tier3_idx = idx_q
 
@@ -3415,53 +3528,59 @@ def main():
 
                     # Chỉ upload lại Ref 2K khi đổi tài khoản, thiếu ref_uuid, hoặc lỗi NOT_FOUND/INVALID ở lần thử trước
                     if (t.get("owner_account") or owner_acc) != prof_name or not t.get("ref_uuid") or t.get("_need_ref_reupload"):
-                        if not cached_pair or t.get("_need_ref_reupload") or not t.get("ref_uuid"):
-                            need_force_reup = bool(t.pop("_need_ref_reupload", None))
-                            ref_img_local = t.get("ref_img_abs") or os.path.join(pdir, prompts_data["videos"][v_key]["ref_image"])
-                            if os.path.isfile(ref_img_local):
-                                ok_r, new_ref_u, _ = upload_single_product_ref_in_page(
-                                    pg, wiz, eff_proj_id, ref_img_local, quality=98, cookie_hdr=ck_hdr, prof_name=prof_name
-                                )
-                                if ok_r and new_ref_u:
-                                    t["ref_uuid"] = new_ref_u
-                                    with STATE_LOCK:
-                                        state["uploaded_refs"][os.path.basename(ref_img_local)] = new_ref_u
-                                        if v_key in refs_state.get("variants", {}):
-                                            refs_state["variants"][v_key]["ref_image_uuid"] = new_ref_u
-                                            refs_state["variants"][v_key]["owner_account"] = prof_name
-                                            refs_state["variants"][v_key]["owner_project_id"] = eff_proj_id
-                                    time.sleep(1.2)
-                            new_prod_u = ensure_single_prod_uuid(
-                                pid,
-                                pdir,
-                                state,
-                                refs_state,
-                                t["base_char"],
-                                eff_proj_id,
-                                t["primary_prod_img"],
-                                pg=pg,
-                                wiz=wiz,
-                                cur_acc=prof_name,
-                                force_reupload=need_force_reup,
-                            )
-                            if new_prod_u:
-                                t["prod_uuid"] = new_prod_u
+                        var_up_lk = _get_upload_lock(("var_ref", prof_name, pid, v_key))
+                        with var_up_lk:
                             with QUEUE_LOCK:
-                                if t.get("ref_uuid") and t.get("prod_uuid"):
-                                    acc_variant_uploads[(prof_name, pid, v_key)] = (t["ref_uuid"], t["prod_uuid"])
-                                    for _q_sib in pending_queue:
-                                        if (
-                                            _q_sib.get("pid") == pid
-                                            and _q_sib.get("v_key") == v_key
-                                            and _q_sib.get("type") in ("vid_scene", "thumb_img")
-                                            and (not _q_sib.get("owner_account") or _q_sib.get("owner_account") == prof_name)
-                                        ):
-                                            _q_sib["ref_uuid"] = t["ref_uuid"]
-                                            _q_sib["prod_uuid"] = t["prod_uuid"]
-                                            _q_sib["owner_account"] = prof_name
-                            t["owner_account"] = prof_name
-                            if prof_name == primary_prof_name:
-                                save_prod_state(pdir, state, refs_state)
+                                cached_pair = acc_variant_uploads.get((prof_name, pid, v_key))
+                            if cached_pair and not t.get("_need_ref_reupload"):
+                                t["ref_uuid"], t["prod_uuid"] = cached_pair
+                                t["owner_account"] = prof_name
+                            else:
+                                need_force_reup = bool(t.pop("_need_ref_reupload", None))
+                                ref_img_local = t.get("ref_img_abs") or os.path.join(pdir, prompts_data["videos"][v_key]["ref_image"])
+                                if os.path.isfile(ref_img_local):
+                                    ok_r, new_ref_u, _ = upload_single_product_ref_in_page(
+                                        pg, wiz, eff_proj_id, ref_img_local, quality=98, cookie_hdr=ck_hdr, prof_name=prof_name
+                                    )
+                                    if ok_r and new_ref_u:
+                                        t["ref_uuid"] = new_ref_u
+                                        with STATE_LOCK:
+                                            state["uploaded_refs"][os.path.basename(ref_img_local)] = new_ref_u
+                                            if prof_name == primary_prof_name and v_key in refs_state.get("variants", {}):
+                                                refs_state["variants"][v_key]["ref_image_uuid"] = new_ref_u
+                                                refs_state["variants"][v_key]["owner_account"] = prof_name
+                                                refs_state["variants"][v_key]["owner_project_id"] = eff_proj_id
+                                        time.sleep(1.0)
+                                new_prod_u = ensure_single_prod_uuid(
+                                    pid,
+                                    pdir,
+                                    state,
+                                    refs_state,
+                                    t["base_char"],
+                                    eff_proj_id,
+                                    t["primary_prod_img"],
+                                    pg=pg,
+                                    wiz=wiz,
+                                    cur_acc=prof_name,
+                                    force_reupload=need_force_reup,
+                                )
+                                if new_prod_u:
+                                    t["prod_uuid"] = new_prod_u
+                                with QUEUE_LOCK:
+                                    if t.get("ref_uuid") and t.get("prod_uuid"):
+                                        acc_variant_uploads[(prof_name, pid, v_key)] = (t["ref_uuid"], t["prod_uuid"])
+                                        for _q_sib in pending_queue:
+                                            if (
+                                                _q_sib.get("pid") == pid
+                                                and _q_sib.get("v_key") == v_key
+                                                and _q_sib.get("type") in ("vid_scene", "thumb_img")
+                                                and _q_sib.get("owner_account") == prof_name
+                                            ):
+                                                _q_sib["ref_uuid"] = t["ref_uuid"]
+                                                _q_sib["prod_uuid"] = t["prod_uuid"]
+                                t["owner_account"] = prof_name
+                                if prof_name == primary_prof_name:
+                                    save_prod_state(pdir, state, refs_state)
 
                     t["project_id"] = eff_proj_id
                     t["worker_profile"] = prof_name
@@ -3482,9 +3601,9 @@ def main():
                         with QUEUE_LOCK:
                             inflight_tasks[t["key"]] = t
                             live_cr = t.get("_last_credits_left")
-                            if isinstance(live_cr, int) and 0 <= live_cr < 10:
+                            if isinstance(live_cr, int) and 0 <= live_cr < 50:
                                 quota_exhausted_accounts.add(prof_name)
-                                print(f"⛔ [TK:{prof_name}] Credit còn {live_cr} (<10) -> tự động ngừng nhận cảnh mới trên tài khoản này.", flush=True)
+                                print(f"⛔ [TK:{prof_name}] Credit còn {live_cr} (<50) -> tự động chuyển sang chế độ 0-credit (chỉ upscale) và nhường cảnh mới cho TK khác.", flush=True)
                                 avail_rem = [a["profile_name"] for a in account_cookie_pool if a["profile_name"] not in quota_exhausted_accounts]
                                 if not avail_rem:
                                     quota_all_exhausted[0] = True

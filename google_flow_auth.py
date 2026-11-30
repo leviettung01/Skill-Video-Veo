@@ -200,7 +200,7 @@ def merge_account_rows(rows, disk, loaded_keys):
         if newer and newer.get('auth_revision', 0) > row.get('auth_revision', 0):
             if row.get('auth_state') == 'profile_known':
                 row['active'] = newer.get('active', False)
-            for key in ('api_key', 'google_email', 'auth_state', 'auth_revision', 'name', 'proxy_url'):
+            for key in ('api_key', 'google_email', 'auth_state', 'auth_revision', 'name', 'proxy_url', 'project_id', 'network_proxy', 'proxy_exit_ip', 'proxy_country'):
                 if key in newer:
                     row[key] = newer[key]
     rows.extend(dict(r) for r in disk if account_key(r) not in loaded_keys and account_key(r) not in present)
@@ -500,14 +500,25 @@ def launch_options(root, name, headless):
     channel = settings.get('channel', 'chrome')
     if channel in ('chrome', 'msedge'):
         options['channel'] = channel
+    per_acc_proxy_set = False
     try:
-        from proxy_manager import _global_proxy_manager
-        if _global_proxy_manager:
-            server = _global_proxy_manager.get_chrome_proxy_arg()
-            if server:
-                options['proxy'] = {'server': server}
-    except ImportError:
+        import account_proxy_router as _apr
+        pw_px = _apr.get_playwright_proxy_for_profile(name, auth_root=Path(root))
+        if pw_px:
+            options['proxy'] = pw_px
+            options['args'] = list(options.get('args') or []) + list(_apr.WEBRTC_PROTECTION_ARGS)
+            per_acc_proxy_set = True
+    except Exception:
         pass
+    if not per_acc_proxy_set:
+        try:
+            from proxy_manager import _global_proxy_manager
+            if _global_proxy_manager:
+                server = _global_proxy_manager.get_chrome_proxy_arg()
+                if server:
+                    options['proxy'] = {'server': server}
+        except ImportError:
+            pass
     if not config.exists():
         atomic_json(config, {'channel': channel, 'login_mode': settings.get('login_mode', 'system_chrome')})
     return options
@@ -1239,11 +1250,12 @@ def _ensure_chrome_profile_display_name(profile_dir: Path, custom_label: str = '
         pass
 
 
-def native_login_command(executable, profile_dir):
-    # Pure isolated Chrome profile per Google Flow account (no extension loaded here).
+def native_login_command(executable, profile_dir, auth_root=None):
+    # Pure isolated Chrome profile per Google Flow account (no extension loaded here),
+    # routed through the account's dedicated proxy (if configured) with WebRTC UDP leak protection.
     pdir = Path(profile_dir).resolve()
     _ensure_chrome_profile_display_name(pdir)
-    return [
+    cmd = [
         executable,
         '--user-data-dir=' + str(pdir),
         '--profile-directory=Default',
@@ -1254,8 +1266,17 @@ def native_login_command(executable, profile_dir):
         '--new-window',
         '--window-size=1280,860',
         '--window-position=110,50',
-        FLOW_HOME,
     ]
+    try:
+        import account_proxy_router as _apr
+        eff_root = Path(auth_root).resolve() if auth_root else pdir.parent.parent.resolve()
+        px_args = _apr.chrome_proxy_cli_args(pdir.name, auth_root=eff_root)
+        if px_args:
+            cmd.extend(px_args)
+    except Exception:
+        pass
+    cmd.append(FLOW_HOME)
+    return cmd
 
 
 def manual_chrome_login(root, profile, cancelled, status, deadline):
@@ -1633,8 +1654,9 @@ def commit_login(root, profile, email, token, project='', hint='', *, refresh=Fa
             rows.append(row)
         if refresh and not token_result_is_current(root, profile, token):
             raise ValueError('stale_or_wrong_account: bỏ kết quả refresh cũ')
+        eff_proj = project or row.get('project_id') or (row.get('proxy_url', '') if re.match(r'^[0-9a-fA-F-]{32,36}$', str(row.get('proxy_url') or '').strip()) else '')
         row.update(name='Google_' + email, google_email=email, api_key=token,
-                   proxy_url=project or row.get('proxy_url', ''), profile_name=profile,
+                   project_id=eff_proj, proxy_url=eff_proj or row.get('proxy_url', ''), profile_name=profile,
                    auth_state='ready', active=row.get('active', True) if refresh else True, auth_revision=time.time_ns())
         atomic_json(root / 'login_commit.json', {
             'profile': profile, 'fingerprint': hashlib.sha256(token.encode()).hexdigest(), 'refresh': refresh})

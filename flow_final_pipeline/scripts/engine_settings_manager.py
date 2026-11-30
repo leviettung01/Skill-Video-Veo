@@ -27,6 +27,12 @@ PIPELINE_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, ".."))
 WS_DIR = os.path.abspath(os.path.join(PIPELINE_DIR, ".."))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
+if WS_DIR not in sys.path:
+    sys.path.insert(0, WS_DIR)
+try:
+    import account_proxy_router as _apr
+except Exception:
+    _apr = None
 try:
     import storage_paths as _sp
 except Exception:
@@ -77,6 +83,9 @@ DEFAULT_ENGINE_SETTINGS = {
     "google_vids_model": "omni",  # 'omni' (Model 12 • Lên tới 15s 1080p) | 'veo_3_1' (Model 9)
     "flow_video_model": "Omni 1.2 Flash",
     "multi_account_enabled": True,
+    "flow_sharding_mode": "auto",  # 'auto' | 'variant_affinity' | 'turbo_scene_shard'
+    "isolate_per_account_context": True,
+    "auto_sync_account_voices": True,
     "selected_flow_profile": "",
     "selected_flow_profiles": [],
     "auto_flow_concurrency": True,
@@ -423,12 +432,26 @@ def list_available_flow_accounts() -> list:
                         if not has_ck and auth_st == "logging_in":
                             continue
                         seen_profiles.add(prof)
+                        proj_clean = (
+                            _apr.extract_clean_project_id(it, get_default_flow_project_id(prof))
+                            if _apr is not None
+                            else str(it.get("project_id") or it.get("proxy_url") or get_default_flow_project_id(prof))
+                        )
+                        px_obj = _apr.get_account_proxy(prof) if _apr is not None else None
                         accounts.append({
                             "name": name or f"Google_{prof}",
                             "profile_name": prof,
-                            "project_id": str(it.get("proxy_url") or it.get("project_id") or get_default_flow_project_id(prof)),
+                            "google_email": str(it.get("google_email") or ""),
+                            "project_id": proj_clean,
                             "active": bool(it.get("active", True)) and has_ck,
                             "has_cookies": has_ck,
+                            "credits": it.get("credits"),
+                            "has_proxy": bool(px_obj is not None),
+                            "network_proxy": px_obj.canonical_string() if px_obj is not None else "",
+                            "masked_proxy": px_obj.masked_label() if px_obj is not None else "",
+                            "proxy_exit_ip": str(it.get("proxy_exit_ip") or ""),
+                            "proxy_country": str(it.get("proxy_country") or ""),
+                            "rate_bucket": px_obj.rate_bucket_key() if px_obj is not None else "_direct_ip",
                         })
             except Exception:
                 pass
@@ -441,14 +464,23 @@ def list_available_flow_accounts() -> list:
         if os.path.isdir(c_dir):
             for fp in sorted(glob.glob(os.path.join(c_dir, "*.json"))):
                 prof = os.path.splitext(os.path.basename(fp))[0].split("@")[0].strip()
-                if prof and prof not in seen_profiles and os.path.getsize(fp) > 100:
+                if prof and prof.lower() not in ("captcha_bridge_solver", "test_sbx") and prof not in seen_profiles and os.path.getsize(fp) > 100:
                     seen_profiles.add(prof)
+                    px_obj = _apr.get_account_proxy(prof) if _apr is not None else None
                     accounts.append({
                         "name": f"Google_{prof}",
                         "profile_name": prof,
+                        "google_email": "",
                         "project_id": get_default_flow_project_id(prof),
                         "active": True,
                         "has_cookies": True,
+                        "credits": None,
+                        "has_proxy": bool(px_obj is not None),
+                        "network_proxy": px_obj.canonical_string() if px_obj is not None else "",
+                        "masked_proxy": px_obj.masked_label() if px_obj is not None else "",
+                        "proxy_exit_ip": "",
+                        "proxy_country": "",
+                        "rate_bucket": px_obj.rate_bucket_key() if px_obj is not None else "_direct_ip",
                     })
 
     return accounts
@@ -492,46 +524,57 @@ def compute_flow_concurrency_profile(
     num_accounts: int,
     ready_tabs: int = 4,
     multi_account_enabled: bool = True,
+    proxied_accounts: int = 0,
+    isolate_per_account_context: bool = True,
 ) -> dict:
     """
     Tính toán thông số đa luồng tối ưu ("nhanh vừa đủ, an toàn chống 429") và trần tối đa an toàn
-    dựa trên số tài khoản Google Flow hợp lệ (A) và số tab Extension giải reCAPTCHA song song (T).
+    dựa trên số tài khoản Google Flow hợp lệ (A) và số tài khoản có Proxy tĩnh riêng (P).
     """
     raw_accs = max(1, int(num_accounts or 1))
     acc = raw_accs if multi_account_enabled else 1
+    px_cnt = min(acc, max(0, int(proxied_accounts or 0)))
     tabs = max(1, min(12, int(ready_tabs or 4)))
+    independent_lanes = max(1, px_cnt + (1 if acc > px_cnt else 0)) if multi_account_enabled else 1
 
-    # 1. Mặc định Tối ưu ("Nhanh vừa đủ": hạn chế 429 & bảo vệ reCAPTCHA v3 score)
-    opt_delay = 5.0 if acc == 1 else (4.5 if acc <= 3 else 4.0)
+    # 1. Mặc định Tối ưu ("Nhanh vừa đủ": mỗi tài khoản/Proxy chạy êm 3 cảnh song song, delay 9-11s/TK, không lo 429)
+    if px_cnt >= 1:
+        opt_delay = 10.0
+        opt_stagger = 0.35
+        opt_per_acc = 3
+    else:
+        opt_delay = 7.0 if acc == 1 else (6.0 if acc <= 3 else 5.5)
+        opt_stagger = 0.85 if acc == 1 else (0.75 if acc <= 3 else 0.65)
+        opt_per_acc = 3 if acc == 1 else 4
     opt_pool_tabs = min(6, max(3, acc + 2))
-    opt_stagger = 0.8 if acc == 1 else (0.7 if acc <= 3 else 0.6)
-    opt_per_acc = 4 if acc == 1 else 5
-    opt_total_inflight = min(80, acc * opt_per_acc)
-    opt_workers = min(24, max(4, acc * 3))
-    opt_dl_workers = min(24, max(4, acc * 3))
-    opt_products = min(12, max(2, acc * 2))
+    opt_total_inflight = min(84, acc * opt_per_acc)
+    opt_workers = min(32, max(4, acc * 3))
+    opt_dl_workers = min(28, max(4, acc * 3))
+    opt_products = min(14, max(2, acc * 2))
     opt_eff_tabs = max(tabs, opt_pool_tabs)
-    opt_interval = round(max(opt_stagger, opt_delay / acc), 2)
+    opt_interval = round(max(opt_stagger, opt_delay / max(1, independent_lanes if px_cnt >= 1 else acc)), 2)
     opt_ext_rpm = round(opt_eff_tabs * (60.0 / 2.5) * 0.85, 1)
-    opt_rpm = round(min(60.0 / opt_interval, opt_ext_rpm), 1)
+    opt_rpm = round(60.0 / opt_interval, 1) if (isolate_per_account_context or px_cnt >= 1) else round(min(60.0 / opt_interval, opt_ext_rpm), 1)
 
-    # 2. Trần Tối Đa An Toàn ("Max Speed": chạm ngưỡng an toàn trước khi tụt reCAPTCHA / [8] TOO_MUCH_TRAFFIC)
-    max_delay = 3.6 if acc <= 2 else (3.0 if acc <= 4 else 2.4)
+    # 2. Trần Tối Đa An Toàn ("Max Speed": 4 cảnh song song/TK, delay 7.5s/TK khi có Proxy riêng)
+    max_delay = 7.5 if px_cnt >= 1 else (3.6 if acc <= 2 else (3.0 if acc <= 4 else 2.4))
     max_pool_tabs = 3 if acc >= 2 else 2
-    max_stagger = 0.55 if acc <= 3 else 0.4
-    max_per_acc = 16 if acc <= 2 else 12
+    max_stagger = 0.25 if px_cnt >= 1 else (0.55 if acc <= 3 else 0.4)
+    max_per_acc = 4 if px_cnt >= 1 else (8 if acc <= 2 else 6)
     max_total_inflight = min(120, acc * max_per_acc)
-    max_workers = min(48, max(12, acc * 12, tabs * 3))
-    max_dl_workers = min(32, max(16, acc * 12, tabs * 2))
+    max_workers = min(48, max(12, acc * 4, tabs * 3))
+    max_dl_workers = min(32, max(12, acc * 4, tabs * 2))
     max_products = min(16, max(3, acc * 3))
     max_eff_tabs = max(tabs, max_pool_tabs)
-    max_interval = round(max(max_stagger, max_delay / acc), 2)
+    max_interval = round(max(max_stagger, max_delay / max(1, independent_lanes if px_cnt >= 1 else acc)), 2)
     max_ext_rpm = round(max_eff_tabs * (60.0 / 2.5) * 0.85, 1)
-    max_rpm = round(min(60.0 / max_interval, max_ext_rpm), 1)
+    max_rpm = round(60.0 / max_interval, 1) if (isolate_per_account_context or px_cnt >= 1) else round(min(60.0 / max_interval, max_ext_rpm), 1)
 
     return {
         "accounts_count": raw_accs,
         "effective_accounts": acc,
+        "proxied_accounts": px_cnt,
+        "independent_ip_lanes": independent_lanes,
         "ready_tabs": tabs,
         "extension_live_rpm": round(tabs * (60.0 / 2.5) * 0.85, 1),
         "optimal": {
@@ -581,7 +624,15 @@ def get_effective_flow_concurrency(ready_tabs: int = None, cfg: dict = None) -> 
         if filtered:
             flow_accs = filtered
     tabs = int(ready_tabs) if ready_tabs is not None else int(cur_cfg.get("extension_ready_tabs") or 4)
-    profile = compute_flow_concurrency_profile(max(1, len(flow_accs)), ready_tabs=tabs, multi_account_enabled=multi_acc)
+    px_count = sum(1 for a in flow_accs if a.get("has_proxy"))
+    iso_ctx = bool(cur_cfg.get("isolate_per_account_context", True))
+    profile = compute_flow_concurrency_profile(
+        max(1, len(flow_accs)),
+        ready_tabs=tabs,
+        multi_account_enabled=multi_acc,
+        proxied_accounts=px_count,
+        isolate_per_account_context=iso_ctx,
+    )
     mode = _resolve_flow_mode(cur_cfg)
     if mode in ("optimal", "max"):
         picked = dict(profile[mode])
@@ -655,6 +706,8 @@ def load_engine_settings() -> dict:
         max(1, len(conc_accs)),
         ready_tabs=ready_tabs,
         multi_account_enabled=bool(cfg.get("multi_account_enabled", True)),
+        proxied_accounts=sum(1 for a in conc_accs if a.get("has_proxy")),
+        isolate_per_account_context=bool(cfg.get("isolate_per_account_context", True)),
     )
     flow_mode = _resolve_flow_mode(cfg)
     cfg["flow_concurrency_mode"] = flow_mode

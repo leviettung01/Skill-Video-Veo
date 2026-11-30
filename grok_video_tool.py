@@ -3912,21 +3912,47 @@ class Account:
     auth_state: str = ""
     google_email: str = ""
     auth_revision: int = 0
+    project_id: str = ""
+    network_proxy: str = ""
+    proxy_exit_ip: str = ""
+    proxy_country: str = ""
 
     def to_dict(self):
-        return {"name": self.name, "proxy_url": self.proxy_url,
-                "api_key": self.api_key, "active": self.active,
-                "jobs_done": self.jobs_done,
-                "tag": self.tag, "credits": self.credits,
-                "profile_name": self.profile_name,
-                "auth_state": self.auth_state, "google_email": self.google_email,
-                "auth_revision": self.auth_revision}
+        eff_proj = self.project_id
+        if not eff_proj and isinstance(self.proxy_url, str) and re.match(r"^[0-9a-fA-F-]{32,36}$", self.proxy_url.strip()):
+            eff_proj = self.proxy_url.strip()
+        d = {
+            "name": self.name,
+            "proxy_url": eff_proj or self.proxy_url,
+            "api_key": self.api_key,
+            "active": self.active,
+            "jobs_done": self.jobs_done,
+            "tag": self.tag,
+            "credits": self.credits,
+            "profile_name": self.profile_name,
+            "auth_state": self.auth_state,
+            "google_email": self.google_email,
+            "auth_revision": self.auth_revision,
+        }
+        if eff_proj:
+            d["project_id"] = eff_proj
+        if self.network_proxy:
+            d["network_proxy"] = self.network_proxy
+        if self.proxy_exit_ip:
+            d["proxy_exit_ip"] = self.proxy_exit_ip
+        if self.proxy_country:
+            d["proxy_country"] = self.proxy_country
+        return d
 
     @staticmethod
     def from_dict(d):
+        raw_pu = str(d.get("proxy_url", DEFAULT_PROXY_URL) or "")
+        proj_id = str(d.get("project_id") or "").strip()
+        if not proj_id and re.match(r"^[0-9a-fA-F-]{32,36}$", raw_pu.strip()):
+            proj_id = raw_pu.strip()
         return Account(
             name=d["name"],
-            proxy_url=d.get("proxy_url", DEFAULT_PROXY_URL),
+            proxy_url=raw_pu,
             api_key=d["api_key"],
             active=d.get("active", True),
             jobs_done=d.get("jobs_done", 0),
@@ -3936,6 +3962,10 @@ class Account:
             auth_state=d.get("auth_state", ""),
             google_email=d.get("google_email", ""),
             auth_revision=d.get("auth_revision", 0),
+            project_id=proj_id,
+            network_proxy=str(d.get("network_proxy") or "").strip(),
+            proxy_exit_ip=str(d.get("proxy_exit_ip") or "").strip(),
+            proxy_country=str(d.get("proxy_country") or "").strip(),
         )
 
 
@@ -10453,8 +10483,9 @@ class GoogleTokenRefreshWorker(QThread):
         profile_name = _resolve_google_profile_name(profile_name, auth_root=root)
         if not profile_name:
             return False, "", "", "profile_missing: không tìm thấy profile trong kho đã chọn"
+        validator = lambda tok: GoogleTokenRefreshWorker._check_token_for_profile(tok, profile_name, root)
         result = acquire_session(
-            root, profile_name, GoogleTokenRefreshWorker._check_token,
+            root, profile_name, validator,
             _persist_flow_storage_state, use_snapshot=not prefer_profile,
             expected=expected_email(root, profile_name),
         )
@@ -10466,11 +10497,27 @@ class GoogleTokenRefreshWorker(QThread):
     def _try_visible_browser_login(profile_name, profile_dir, cookies_file, FLOW_URL):
         from google_flow_auth import acquire_session, expected_email
         root = Path(profile_dir).parent.parent.resolve()
-        result = acquire_session(root, profile_name, GoogleTokenRefreshWorker._check_token,
+        validator = lambda tok: GoogleTokenRefreshWorker._check_token_for_profile(tok, profile_name, root)
+        result = acquire_session(root, profile_name, validator,
             _persist_flow_storage_state, interactive=True,
             expected=expected_email(root, profile_name))
         return result.ok, result.token, result.project, (
             "session_verified:" + result.email if result.ok else result.error)
+
+    @staticmethod
+    def _check_token_for_profile(token, profile_name: str = "", auth_root: Optional[Path] = None):
+        from google_flow_auth import check_token
+        try:
+            import account_proxy_router as _apr
+            import httpx
+            local_px = _apr.ensure_local_proxy_forwarder(profile_name, auth_root=auth_root) if profile_name else ""
+            if local_px:
+                def _prof_factory(timeout=12, target_url="", use_proxy=True, **kwargs):
+                    return httpx.Client(timeout=timeout, follow_redirects=True, proxy=local_px, **kwargs)
+                return check_token(token, _prof_factory)
+        except Exception:
+            pass
+        return check_token(token, make_httpx_client)
 
     @staticmethod
     def _check_token(token):

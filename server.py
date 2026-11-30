@@ -1551,6 +1551,14 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                 self.wfile.write(raw)
                 return
 
+        if path == "/api/flow/account_proxies":
+            try:
+                import engine_settings_manager as _esm_ap
+                self._send_json({"ok": True, "accounts": _esm_ap.list_available_flow_accounts()})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
         if path == "/api/status":
             trigger_async_sync_web_ui()
             roles = core.sync_role_skills_dirs()
@@ -2976,6 +2984,82 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                 else:
                     _mod_tmt.TOKEN_MANAGER.disable()
                     self._send_json({"ok": True, "message": "Token Manager đã tắt"})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/flow/account_proxy/set":
+            try:
+                import account_proxy_router as _apr_set
+                import engine_settings_manager as _esm_set
+                bulk_lines = body.get("proxy_lines")
+                if isinstance(bulk_lines, list) or (isinstance(bulk_lines, str) and "\n" in bulk_lines):
+                    lines = bulk_lines if isinstance(bulk_lines, list) else [x.strip() for x in bulk_lines.splitlines() if x.strip()]
+                    profs = body.get("profiles") if isinstance(body.get("profiles"), list) else None
+                    assigned = _apr_set.bulk_assign_proxies_to_accounts(lines, target_profiles=profs, auth_root=gvt.GROK_AUTH_ROOT)
+                    self._send_json({
+                        "ok": True,
+                        "assigned": assigned,
+                        "accounts": _esm_set.list_available_flow_accounts(),
+                        "message": f"✅ Đã gắn Proxy 1:1 cho {len(assigned)} tài khoản!",
+                    })
+                    return
+                prof = str(body.get("profile_name") or "").strip()
+                raw_px = str(body.get("proxy") or "").strip()
+                parsed = _apr_set.set_account_proxy(prof, raw_px, auth_root=gvt.GROK_AUTH_ROOT)
+                self._send_json({
+                    "ok": True,
+                    "profile_name": prof,
+                    "has_proxy": parsed is not None,
+                    "masked_proxy": parsed.masked_label() if parsed else "",
+                    "accounts": _esm_set.list_available_flow_accounts(),
+                    "message": (f"🛡️ Đã gắn Proxy {parsed.masked_label()} cho '{prof}'" if parsed else f"🌐 Đã gỡ Proxy khỏi '{prof}'"),
+                })
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 400)
+            return
+
+        if path == "/api/flow/account_proxy/test":
+            try:
+                import account_proxy_router as _apr_tst
+                import engine_settings_manager as _esm_tst
+                prof_req = str(body.get("profile_name") or "").strip()
+                sync_sess = bool(body.get("sync_session", True))
+                accs_cur = _esm_tst.list_available_flow_accounts()
+                targets = (
+                    [a["profile_name"] for a in accs_cur if a.get("has_proxy")]
+                    if prof_req.upper() == "ALL"
+                    else ([prof_req] if prof_req else [])
+                )
+                if not targets:
+                    self._send_json({"ok": False, "error": "Chưa có tài khoản nào gắn Proxy để kiểm tra."})
+                    return
+                results = []
+                for pr in targets:
+                    t_res = _apr_tst.test_proxy_connectivity(pr, auth_root=gvt.GROK_AUTH_ROOT, check_flow=True, timeout=10.0)
+                    if t_res.get("ok"):
+                        _apr_tst.set_account_proxy(
+                            pr,
+                            t_res.get("canonical") or _apr_tst.get_account_proxy_raw(pr, auth_root=gvt.GROK_AUTH_ROOT),
+                            auth_root=gvt.GROK_AUTH_ROOT,
+                            exit_ip=str(t_res.get("exit_ip") or ""),
+                            country=str(t_res.get("country") or ""),
+                        )
+                        if sync_sess:
+                            s_res = _refresh_and_commit_google_account(pr, force_refresh=True, check_credits=False, auto_refresh_expired=True)
+                            t_res["session_synced"] = bool(s_res.get("ok"))
+                            t_res["email"] = s_res.get("email") or ""
+                            if not s_res.get("ok"):
+                                t_res["session_note"] = s_res.get("error") or ""
+                    results.append({"profile_name": pr, **t_res})
+                ok_n = sum(1 for r in results if r.get("ok"))
+                self._send_json({
+                    "ok": ok_n > 0,
+                    "tested": len(results),
+                    "ok_count": ok_n,
+                    "results": results,
+                    "accounts": _esm_tst.list_available_flow_accounts(),
+                })
             except Exception as e:
                 self._send_json({"ok": False, "error": str(e)}, 500)
             return

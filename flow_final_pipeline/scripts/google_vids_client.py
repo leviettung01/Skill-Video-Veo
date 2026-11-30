@@ -270,7 +270,17 @@ def load_cookie_jar(cookie_json_path: pathlib.Path) -> Tuple[urllib.request.Open
         )
         cj.set_cookie(ck)
 
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    handlers = [urllib.request.HTTPCookieProcessor(cj)]
+    try:
+        if str(WS_DIR) not in sys.path:
+            sys.path.insert(0, str(WS_DIR))
+        import account_proxy_router as _apr_vids
+        local_px = _apr_vids.ensure_local_proxy_forwarder(cookie_json_path.stem)
+        if local_px:
+            handlers.insert(0, urllib.request.ProxyHandler({"http": local_px, "https": local_px}))
+    except Exception:
+        pass
+    opener = urllib.request.build_opener(*handlers)
     opener.addheaders = [
         ("User-Agent", DEFAULT_UA),
         ("Accept-Language", "vi,en-US;q=0.9,en;q=0.8"),

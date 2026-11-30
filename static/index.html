@@ -3559,15 +3559,35 @@
         </div>
 
         <div style="background:#090d16; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
-          <div
-            style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
-            <span style="font-size:11.5px; font-weight:800; color:#93c5fd;">🔑 Danh Sách Tài Khoản Google Flow Được Phát
-              Hiện (<span id="cntDetectedFlowAccs">1</span> tài khoản):</span>
-            <button class="btn btn-xs btn-primary"
-              onclick="switchTab('accounts', document.getElementById('navBtn-accounts'))">➕ Thêm / Đăng Nhập Tài Khoản
-              Google Flow Mới</button>
+          <div class="grid-2" style="margin-bottom:10px; gap:10px;">
+            <div>
+              <label>🔀 Chế Độ Chia Tải Đa Tài Khoản (`flow_sharding_mode`)</label>
+              <select id="selFlowShardingMode">
+                <option value="auto">🤖 Tự Động Thông Minh (Nhiều Video: Khóa theo Biến Thể • Ít Video: Turbo Chia Cảnh)</option>
+                <option value="variant_affinity">📦 Khóa Theo Biến Thể Video (Mỗi TK ôm trọn 1 Video từ Ref 2K tới 1080p)</option>
+                <option value="turbo_scene_shard">⚡ Turbo Chia Cảnh Song Song (Chia 4 cảnh của 1 Video ra 4 TK chạy cùng lúc)</option>
+              </select>
+            </div>
+            <div style="display:flex; align-items:center; padding-top:18px;">
+              <label style="margin:0; display:flex; align-items:center; gap:6px; font-size:11.5px; color:#34d399; cursor:pointer;">
+                <input type="checkbox" id="chkIsolatePerAccountContext" style="width:auto;" checked />
+                🛡️ Cô lập Context &amp; Proxy 1:1 từng Tài khoản (Mỗi TK chạy trực tiếp trên IP &amp; Phiên riêng, chống vạ lây)
+              </label>
+            </div>
           </div>
-          <div id="detectedFlowAccsList" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+          <div
+            style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+            <span style="font-size:11.5px; font-weight:800; color:#93c5fd;">🔑 Danh Sách Tài Khoản Google Flow &amp; Proxy Riêng (<span id="cntDetectedFlowAccs">1</span> tài khoản):</span>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs" style="background:rgba(13,148,136,0.25); border:1px solid rgba(20,184,166,0.55); color:#5eead4;"
+                onclick="openBulkProxyAssignPrompt()">📋 Gắn Proxy Hàng Loạt (1:1)</button>
+              <button type="button" class="btn btn-xs" style="background:rgba(37,99,235,0.25); border:1px solid rgba(96,165,250,0.55); color:#93c5fd;"
+                onclick="testAndSyncAccountProxy('ALL')">🧪 Test &amp; Khớp Toàn Bộ Proxy</button>
+              <button type="button" class="btn btn-xs btn-primary"
+                onclick="switchTab('accounts', document.getElementById('navBtn-accounts'))">➕ Thêm / Đăng Nhập Tài Khoản Mới</button>
+            </div>
+          </div>
+          <div id="detectedFlowAccsList" style="display:flex; flex-direction:column; gap:6px;"></div>
         </div>
       </div>
 
@@ -7997,6 +8017,8 @@
       setVal("selVideoProvider", cfg.video_provider || "google_flow");
       setVal("selGoogleVidsModel", cfg.google_vids_model || "omni");
       setChk("chkMultiAccountEnabled", cfg.multi_account_enabled !== false);
+      setVal("selFlowShardingMode", cfg.flow_sharding_mode || "auto");
+      setChk("chkIsolatePerAccountContext", cfg.isolate_per_account_context !== false);
       const flowMode = cfg.flow_concurrency_mode || (cfg.auto_flow_concurrency !== false ? "optimal" : "custom");
       setVal("selFlowConcurrencyMode", flowMode);
       setChk("chkAutoFlowConcurrency", flowMode !== "custom");
@@ -8011,21 +8033,7 @@
       setText("cntDetectedFlowAccs", String(accs.length));
       renderFlowConcurrencySummary();
 
-      const accBox = document.getElementById("detectedFlowAccsList");
-      if (accBox) {
-        if (!accs.length) {
-          accBox.innerHTML = `<div style="font-size:11.5px; color:#fbbf24;">Chưa có tài khoản Google Flow nào. Hãy sang tab <b>🔑 Tài Khoản & Flow</b> để đăng nhập 1 lần.</div>`;
-        } else {
-          accBox.innerHTML = accs.map((a, idx) => `
-            <div style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#0b0f19; border:1px solid rgba(16,185,129,0.4); border-radius:8px;">
-              <span class="badge badge-done">✓ Active #${idx + 1}</span>
-              <span style="font-size:12px; font-weight:700; color:#f8fafc;">${a.name || a.profile_name}</span>
-              <code style="font-size:10.5px; color:#67e8f9;">Profile: ${a.profile_name}</code>
-              ${a.ready_for_vids ? `<span class="badge" style="background:rgba(59,130,246,0.22);color:#93c5fd;border:1px solid rgba(96,165,250,0.45);font-size:10px;">🌐 Google Vids Sẵn Sàng</span>` : ''}
-            </div>
-          `).join("");
-        }
-      }
+      renderDetectedFlowAccountsUI(accs);
 
       // 4. Bind Thumbnail AI Settings & Populate 12 Templates
       const selSettingsPreset = document.getElementById("selSettingsThumbPreset");
@@ -8081,6 +8089,94 @@
       }
       bindSubtitleSettingsToUI(cfg.subtitle_settings || {});
       renderSubtitleTemplateGalleryUI();
+    }
+
+    function renderDetectedFlowAccountsUI(accs) {
+      const accBox = document.getElementById("detectedFlowAccsList");
+      if (!accBox) return;
+      if (!accs || !accs.length) {
+        accBox.innerHTML = `<div style="font-size:11.5px; color:#fbbf24;">Chưa có tài khoản Google Flow nào. Hãy sang tab <b>🔑 Tài Khoản &amp; Flow</b> để đăng nhập 1 lần.</div>`;
+        return;
+      }
+      accBox.innerHTML = accs.map((a, idx) => {
+        const pxBadge = a.has_proxy
+          ? `<span class="badge" style="background:rgba(13,148,136,0.22);color:#5eead4;border:1px solid rgba(20,184,166,0.5);font-size:10.5px;">🛡️ ${a.masked_proxy}${a.proxy_exit_ip ? ` • IP: ${a.proxy_exit_ip} [${a.proxy_country || '?'}]` : ''}</span>`
+          : `<span class="badge" style="background:rgba(71,85,105,0.22);color:#94a3b8;border:1px solid rgba(100,116,139,0.4);font-size:10px;">🌐 Mạng gốc (Direct)</span>`;
+        const crBadge = (typeof a.credits === "number" && a.credits >= 0)
+          ? `<span class="badge" style="background:rgba(139,92,246,0.2);color:#c4b5fd;border:1px solid rgba(167,139,250,0.4);font-size:10px;">💎 ${a.credits.toLocaleString()} cr</span>`
+          : "";
+        const vidsBadge = a.ready_for_vids
+          ? `<span class="badge" style="background:rgba(59,130,246,0.22);color:#93c5fd;border:1px solid rgba(96,165,250,0.45);font-size:10px;">🌐 Vids OK</span>`
+          : "";
+        const rawPxAttr = String(a.network_proxy || "").replace(/"/g, "&quot;");
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:7px 10px; background:#0b0f19; border:1px solid ${a.has_proxy ? 'rgba(20,184,166,0.45)' : 'rgba(59,130,246,0.3)'}; border-radius:8px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="badge badge-done">✓ #${idx + 1}</span>
+              <span style="font-size:12px; font-weight:700; color:#f8fafc;">${a.name || a.profile_name}</span>
+              <code style="font-size:10.5px; color:#67e8f9;">${a.profile_name}</code>
+              ${pxBadge}
+              ${crBadge}
+              ${vidsBadge}
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-xs" style="background:rgba(15,118,110,0.3);border:1px solid rgba(20,184,166,0.5);color:#5eead4;"
+                data-prof="${a.profile_name}" data-px="${rawPxAttr}" onclick="promptSetAccountProxy(this.dataset.prof, this.dataset.px)">🛡️ Proxy</button>
+              ${a.has_proxy ? `<button type="button" class="btn btn-xs" style="background:rgba(2,132,199,0.28);border:1px solid rgba(56,189,248,0.5);color:#7dd3fc;"
+                onclick="testAndSyncAccountProxy('${a.profile_name}')">🧪 Test &amp; Khớp</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function promptSetAccountProxy(profName, curProxy = "") {
+      const val = prompt(
+        `🛡️ Nhập Proxy tĩnh cho tài khoản '${profName}':\n(Hỗ trợ ip:port:user:pass, http://user:pass@ip:port, socks5://... — Để trống để gỡ Proxy)`,
+        curProxy || ""
+      );
+      if (val === null) return;
+      const res = await apiPost("/api/flow/account_proxy/set", { profile_name: profName, proxy: val.trim() });
+      if (res && res.ok) {
+        if (val.trim()) {
+          await testAndSyncAccountProxy(profName);
+        } else {
+          await loadSettingsTab(false);
+        }
+      } else {
+        alert("❌ Lỗi gắn Proxy: " + ((res && res.error) || "Sai định dạng"));
+      }
+    }
+
+    async function openBulkProxyAssignPrompt() {
+      const val = prompt(
+        "📋 Dán danh sách Proxy tĩnh (mỗi dòng 1 Proxy, tự động gắn lần lượt 1:1 cho các tài khoản Google Flow):\nVí dụ: 113.161.42.10:8080:user:pass hoặc socks5://user:pass@ip:port",
+        ""
+      );
+      if (!val || !val.trim()) return;
+      const lines = val.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const res = await apiPost("/api/flow/account_proxy/set", { proxy_lines: lines });
+      if (res && res.ok) {
+        alert(res.message || "✅ Đã gắn Proxy hàng loạt!");
+        await loadSettingsTab(false);
+      } else {
+        alert("❌ Lỗi gắn Proxy hàng loạt: " + ((res && res.error) || "Không xác định"));
+      }
+    }
+
+    async function testAndSyncAccountProxy(profName) {
+      const res = await apiPost("/api/flow/account_proxy/test", { profile_name: profName, sync_session: true });
+      await loadSettingsTab(false);
+      if (res && res.results && res.results.length) {
+        const lines = res.results.map(r =>
+          r.ok
+            ? `✅ [${r.profile_name}] IP: ${r.exit_ip} [${r.country || '?'}] (${r.latency_ms}ms) • Phiên Google: ${r.session_synced ? 'Đã khớp SIDCC' : (r.session_note || 'Giữ nguyên')}${r.country_warning ? '\n⚠️ ' + r.country_warning : ''}`
+            : `❌ [${r.profile_name}] Lỗi: ${r.error}`
+        );
+        alert(lines.join("\n"));
+      } else {
+        alert((res && res.error) || "Không có Proxy nào để kiểm tra.");
+      }
     }
 
     function bindSubtitleSettingsToUI(subCfgRaw) {
@@ -8637,6 +8733,8 @@
         video_provider: document.getElementById("selVideoProvider")?.value || "google_flow",
         google_vids_model: document.getElementById("selGoogleVidsModel")?.value || "omni",
         multi_account_enabled: !!document.getElementById("chkMultiAccountEnabled")?.checked,
+        flow_sharding_mode: document.getElementById("selFlowShardingMode")?.value || "auto",
+        isolate_per_account_context: !!document.getElementById("chkIsolatePerAccountContext")?.checked,
         flow_concurrency_mode: selMode,
         auto_flow_concurrency: selMode !== "custom",
         flow_api_workers: Number(document.getElementById("inpFlowApiWorkers")?.value || 6),

@@ -754,6 +754,146 @@ def resolve_voice_id_for_account(voice_id_or_key: str, profile_name: str = "") -
     return ""
 
 
+if WORKSPACE_DIR not in sys.path:
+    sys.path.insert(0, WORKSPACE_DIR)
+try:
+    import account_proxy_router as _apr_clm
+except Exception:
+    _apr_clm = None
+
+_VOICE_MINT_LOCKS = {}
+_VOICE_MINT_GUARD = threading.Lock() if "threading" in globals() else __import__("threading").Lock()
+
+
+def ensure_voice_on_flow_page(pg, voice_id_or_key: str, profile_name: str) -> str:
+    """
+    Ensure `profile_name` has a valid per-account Custom Voice UUID in `account_voice_ids[profile_name]`.
+    If missing, mints & saves the exact voice definition directly inside the account's already-open Flow page `pg`
+    (inheriting that account's isolated cookies and dedicated Proxy IP) and caches it permanently in `voices_and_characters.json`.
+    """
+    prof = str(profile_name or "").strip()
+    raw = str(voice_id_or_key or "").strip()
+    if not raw or not prof:
+        return resolve_voice_id_for_account(raw, prof)
+    existing = resolve_voice_id_for_account(raw, prof)
+    if existing:
+        return existing
+    if pg is None or not os.path.isfile(VOICES_CHARS_PATH):
+        return ""
+
+    with _VOICE_MINT_GUARD:
+        lk = _VOICE_MINT_LOCKS.setdefault((prof.lower(), raw.lower()), __import__("threading").Lock())
+    with lk:
+        recheck = resolve_voice_id_for_account(raw, prof)
+        if recheck:
+            return recheck
+        try:
+            with open(VOICES_CHARS_PATH, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            target_vk = ""
+            target_v = None
+            for vk, v in (cfg.get("voices") or {}).items():
+                if not isinstance(v, dict):
+                    continue
+                vid = str(v.get("voice_id") or "").strip()
+                if raw.lower() in (vk.lower(), vid.lower(), str(v.get("name") or "").strip().lower()):
+                    target_vk = vk
+                    target_v = v
+                    break
+            if not target_v:
+                return ""
+
+            base_sp = _resolve_base_speaker_title(
+                target_v.get("gender", "female"),
+                target_v.get("flow_slug", ""),
+                target_v.get("tone_style", ""),
+                target_v.get("region", ""),
+            )
+            sample_vn = str(target_v.get("sample_dialogue_vn") or COMMON_VN_DIALOGUE_PRESETS[0]["text"]).strip()[:118]
+            v_prompt_en = str(target_v.get("voice_prompt_en") or "").strip()
+            v_name = str(target_v.get("name") or target_vk).strip()
+            if not v_prompt_en:
+                return ""
+
+            import re as _re_vm
+            captured = []
+
+            def _on_audio_resp(r):
+                if "flow-content.google/audio/" in r.url and r.status == 200:
+                    try:
+                        b = r.body()
+                        if len(b) > 1000:
+                            m = _re_vm.search(r"flow-content\.google/audio/([0-9a-f\-]{36})", r.url)
+                            if m:
+                                captured.append(m.group(1))
+                    except Exception:
+                        pass
+
+            pg.on("response", _on_audio_resp)
+            got_vid = ""
+            try:
+                _open_flow_voice_picker(pg)
+                for step in range(16):
+                    pg.evaluate(
+                        """(step) => {
+                            const v = document.querySelector('.cdk-overlay-container cdk-virtual-scroll-viewport.asset-list-viewport');
+                            if (v) v.scrollTop = step * 200;
+                        }""",
+                        step,
+                    )
+                    pg.wait_for_timeout(200)
+                    sp_l = pg.locator(f".cdk-overlay-container .asset-item:has-text('{base_sp}')")
+                    if sp_l.count() > 0:
+                        sp_l.first.click(force=True)
+                        pg.wait_for_timeout(500)
+                        break
+
+                captured.clear()
+                pg.locator(".cdk-overlay-container textarea.sample-dialogue-input").first.fill(sample_vn, force=True)
+                pg.locator(".cdk-overlay-container textarea.performance-input").first.fill(v_prompt_en, force=True)
+                if pg.locator(".cdk-overlay-container input.voice-name-input").count() > 0:
+                    pg.locator(".cdk-overlay-container input.voice-name-input").first.fill(v_name, force=True)
+                pg.wait_for_timeout(400)
+                pg.locator(".cdk-overlay-container button:has-text('Xem trước'), .cdk-overlay-container button:has-text('Preview')").first.click(force=True, timeout=6000)
+                for _ in range(25):
+                    pg.wait_for_timeout(900)
+                    if captured:
+                        got_vid = captured[-1]
+                        break
+                if got_vid:
+                    save_b = pg.locator(".cdk-overlay-container button:has-text('Lưu giọng nói mới'), .cdk-overlay-container button:has-text('Save new voice')").first
+                    if save_b.count() > 0 and not save_b.is_disabled():
+                        save_b.click(force=True, timeout=4500)
+                        pg.wait_for_timeout(1500)
+            finally:
+                try:
+                    pg.remove_listener("response", _on_audio_resp)
+                except Exception:
+                    pass
+                try:
+                    pg.keyboard.press("Escape")
+                    pg.wait_for_timeout(250)
+                except Exception:
+                    pass
+
+            if got_vid and _FLOW_UUID_RE.match(got_vid):
+                with open(VOICES_CHARS_PATH, "r", encoding="utf-8") as f_r2:
+                    cfg_latest = json.load(f_r2)
+                v_entry = cfg_latest.setdefault("voices", {}).setdefault(target_vk, target_v)
+                acc_map = dict(v_entry.get("account_voice_ids") or {})
+                acc_map[prof] = got_vid
+                v_entry["account_voice_ids"] = acc_map
+                tmp_vp = VOICES_CHARS_PATH + f".{os.getpid()}.tmp"
+                with open(tmp_vp, "w", encoding="utf-8") as f_w2:
+                    json.dump(cfg_latest, f_w2, ensure_ascii=False, indent=2)
+                os.replace(tmp_vp, VOICES_CHARS_PATH)
+                print(f"🎙️ [Voice-Sync] Đã đồng bộ tự động giọng '{v_name}' cho tài khoản '{prof}' -> voice_id={got_vid}", flush=True)
+                return got_vid
+        except Exception as exc_vm:
+            print(f"⚠️ [Voice-Sync] Không thể tự tạo giọng '{raw}' trên '{prof}': {exc_vm}", flush=True)
+        return ""
+
+
 def resolve_character_id_for_account(char_id_or_key: str, profile_name: str = "") -> str:
     """Chỉ trả về Flow character_id UUID khi đúng tài khoản sở hữu hoặc đã map trong account_character_ids."""
     raw = str(char_id_or_key or "").strip()
@@ -936,14 +1076,17 @@ def scan_and_sync_flow_voices(payload: dict = None) -> dict:
                 voices_map = cfg_live.setdefault("voices", {})
 
                 with sync_playwright() as pw:
+                    _sync_l_args = [
+                        "--disable-blink-features=AutomationControlled",
+                        "--window-position=-2000,-2000",
+                        "--window-size=1280,800",
+                        *(list(_apr_clm.WEBRTC_PROTECTION_ARGS) if _apr_clm is not None else []),
+                    ]
                     browser = pw.chromium.launch(
                         channel="chrome",
                         headless=False,
-                        args=[
-                            "--disable-blink-features=AutomationControlled",
-                            "--window-position=-2000,-2000",
-                            "--window-size=1280,800",
-                        ],
+                        proxy={"server": "per-context"},
+                        args=_sync_l_args,
                     )
                     try:
                         # Bước 1: Quét toàn bộ Custom Voice có trên tài khoản nguồn (hoặc các tài khoản đã chọn)
@@ -951,7 +1094,8 @@ def scan_and_sync_flow_voices(payload: dict = None) -> dict:
                         for acc_info in primary_accs:
                             prof_name = acc_info["profile_name"]
                             proj_id = acc_info["project_id"]
-                            ctx = browser.new_context()
+                            pw_px1 = _apr_clm.get_playwright_proxy_for_profile(prof_name, for_per_context_browser=True) if _apr_clm is not None else None
+                            ctx = browser.new_context(**({"proxy": pw_px1} if pw_px1 else {}))
                             ctx.add_init_script(gvt._FLOW_HIJACK_BYPASS_JS)
                             ctx.add_cookies(acc_info["cookies"])
                             pg = ctx.new_page()
@@ -1154,7 +1298,8 @@ def scan_and_sync_flow_voices(payload: dict = None) -> dict:
                                 sec_prof = sec_acc["profile_name"]
                                 sec_proj = sec_acc["project_id"]
                                 cloned_cnt = 0
-                                ctx2 = browser.new_context()
+                                pw_px2 = _apr_clm.get_playwright_proxy_for_profile(sec_prof, for_per_context_browser=True) if _apr_clm is not None else None
+                                ctx2 = browser.new_context(**({"proxy": pw_px2} if pw_px2 else {}))
                                 ctx2.add_init_script(gvt._FLOW_HIJACK_BYPASS_JS)
                                 ctx2.add_cookies(sec_acc["cookies"])
                                 pg2 = ctx2.new_page()
@@ -1595,12 +1740,20 @@ def create_custom_voice_on_flow(payload: dict) -> dict:
 
         audio_captured = []
         with sync_playwright() as pw:
+            _cv_args = [
+                "--disable-blink-features=AutomationControlled",
+                "--window-position=-2000,-2000",
+                "--window-size=1280,800",
+                *(list(_apr_clm.WEBRTC_PROTECTION_ARGS) if _apr_clm is not None else []),
+            ]
+            pw_px_cv = (_apr_clm.get_playwright_proxy_for_profile(req_prof, for_per_context_browser=True) if (_apr_clm is not None and req_prof) else (_apr_clm.get_playwright_proxy_for_profile("", for_per_context_browser=True) if _apr_clm is not None else None))
             browser = pw.chromium.launch(
                 channel="chrome",
                 headless=False,
-                args=["--disable-blink-features=AutomationControlled", "--window-position=-2000,-2000", "--window-size=1280,800"],
+                proxy={"server": "per-context"},
+                args=_cv_args,
             )
-            ctx = browser.new_context()
+            ctx = browser.new_context(**({"proxy": pw_px_cv} if pw_px_cv else {}))
             ctx.add_init_script(gvt._FLOW_HIJACK_BYPASS_JS)
             ctx.add_cookies(clean_cookies)
             pg = ctx.new_page()
@@ -1687,6 +1840,8 @@ def create_custom_voice_on_flow(payload: dict) -> dict:
         updated_payload["voice_prompt_en"] = v_prompt_en
         if vkey not in ("nv1", "nv2") or payload.get("overwrite_default_uuid"):
             updated_payload["voice_id"] = got_vid
+        if req_prof:
+            updated_payload["account_voice_ids"] = {req_prof: got_vid}
         updated_payload["sample_vn_file"] = out_rel
         updated_payload["sample_dialogue_vn"] = sample_vn_118
         updated_payload["flow_synced"] = True
