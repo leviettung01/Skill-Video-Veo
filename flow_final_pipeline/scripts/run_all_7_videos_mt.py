@@ -1796,7 +1796,12 @@ def main():
     _EXT_BRIDGE_BOX[0] = None
     _ACC_COOKIE_MAP.clear()
     _ACC_PAGE_LOCKS.clear()
-    if os.environ.get("USE_FLOW_EXTENSION_TIER1", "").strip() != "0" and hasattr(gvt, "get_connected_extension_bridge"):
+    _allow_ext_tier1 = (
+        not _ISOLATE_PER_ACC_CTX[0]
+        and proxied_cnt == 0
+        and os.environ.get("USE_FLOW_EXTENSION_TIER1", "").strip() != "0"
+    )
+    if _allow_ext_tier1 and hasattr(gvt, "get_connected_extension_bridge"):
         try:
             _pre_br = gvt.get_connected_extension_bridge()
             if _pre_br and _pre_br.extension_liveness() == "connected":
@@ -1832,7 +1837,13 @@ def main():
 
         def _worker(self):
             try:
-                with gvt.flow_playwright_or_extension(sync_playwright) as pw_obj:
+                _pw_mod_name = str(getattr(sync_playwright, "__module__", "") or "")
+                _pw_ctx_mgr = (
+                    sync_playwright()
+                    if ((_ISOLATE_PER_ACC_CTX[0] or proxied_cnt > 0) and _pw_mod_name.startswith("playwright."))
+                    else gvt.flow_playwright_or_extension(sync_playwright)
+                )
+                with _pw_ctx_mgr as pw_obj:
                     self.pw = pw_obj
                     self.is_shim = bool(
                         hasattr(gvt, "_ExtPlaywrightShim") and isinstance(pw_obj, gvt._ExtPlaywrightShim)

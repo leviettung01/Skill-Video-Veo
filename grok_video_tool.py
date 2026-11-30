@@ -6243,15 +6243,20 @@ class _FlowBrowserActor:
             "--no-first-run",
             "--no-default-browser-check",
         ]
+        try:
+            import account_proxy_router as _apr_fba
+            launch_args.extend(_apr_fba.WEBRTC_PROTECTION_ARGS)
+        except Exception:
+            pass
         if not headless_mode:
             launch_args.append("--window-position=-2000,-2000")
         try:
             self._browser = self._pw.chromium.launch(
-                channel="chrome", headless=headless_mode, args=launch_args
+                channel="chrome", headless=headless_mode, proxy={"server": "per-context"}, args=launch_args
             )
         except Exception:
             self._browser = self._pw.chromium.launch(
-                headless=headless_mode, args=launch_args
+                headless=headless_mode, proxy={"server": "per-context"}, args=launch_args
             )
         return self._browser
 
@@ -6306,10 +6311,18 @@ class _FlowBrowserActor:
             self._evict_key(oldest_k)
 
         browser = self._ensure_browser()
-        ctx = browser.new_context(
-            viewport={"width": 1280, "height": 800},
-            user_agent=sanitize_chrome_ua(browser=browser),
-        )
+        ctx_kwargs = {
+            "viewport": {"width": 1280, "height": 800},
+            "user_agent": sanitize_chrome_ua(browser=browser),
+        }
+        try:
+            import account_proxy_router as _apr_ctx
+            pw_px_fba = _apr_ctx.get_playwright_proxy_for_profile(profile_name, for_per_context_browser=True)
+            if pw_px_fba:
+                ctx_kwargs["proxy"] = pw_px_fba
+        except Exception:
+            pass
+        ctx = browser.new_context(**ctx_kwargs)
         try:
             inject_stealth_scripts(ctx)
         except Exception:
@@ -7388,10 +7401,22 @@ async def _run_veo_flow_batchexecute(
     bl_val = "boq_labs-ai-sandbox-frontend_20261030.00_p2"
     fsid_val = "-7675661680034497126"
 
+    _acc_dedicated_px = ""
+    try:
+        import account_proxy_router as _apr_vfb
+        _px_vfb = _apr_vfb.get_account_proxy(_acct_key) if _acct_key else None
+        if _px_vfb is not None:
+            _acc_dedicated_px = _px_vfb.to_requests_url(remote_dns=True)
+    except Exception:
+        _acc_dedicated_px = ""
+
     proxy_for_flow = (
-        get_proxy_for_url("https://flow.google.com")
-        if (_PROXY_LOADED and getattr(job, "use_proxy", False))
-        else ""
+        _acc_dedicated_px
+        or (
+            get_proxy_for_url("https://flow.google.com")
+            if (_PROXY_LOADED and getattr(job, "use_proxy", False))
+            else ""
+        )
     )
 
     _disable_chrome = os.environ.get("FLOW_DISABLE_CHROME_FALLBACK", "").strip() == "1"
@@ -7592,7 +7617,7 @@ async def _run_veo_flow_batchexecute(
             # Set job.prefer_extension_captcha=False or USE_FLOW_EXTENSION_TIER1=0 to opt out.
             _env_ext = os.environ.get("USE_FLOW_EXTENSION_TIER1", "").strip()
             _ext_pref = getattr(job, "prefer_extension_captcha", None)
-            if _env_ext == "0":
+            if _acc_dedicated_px or _env_ext == "0":
                 use_extension_first = False
             elif _env_ext == "1":
                 use_extension_first = True
