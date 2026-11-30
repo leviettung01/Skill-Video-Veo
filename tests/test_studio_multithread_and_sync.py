@@ -876,6 +876,304 @@ class StudioMultithreadAndSyncTests(unittest.TestCase):
             cancelled_list = json.loads((fpipe_dir / "cancelled_batch_pids.json").read_text(encoding="utf-8"))
             self.assertIn("333", cancelled_list)
 
+    def test_flow_cookie_domain_ranking_blocks_cross_domain_overwrite(self):
+        future_exp = time.time() + 3600
+        mixed_cookies = [
+            {"name": "SID", "value": "sid_google_com", "domain": ".google.com", "expires": future_exp},
+            {"name": "__Secure-1PSID", "value": "p1_google_com", "domain": ".google.com", "expires": future_exp},
+            {"name": "__Secure-3PSID", "value": "p3_google_com", "domain": ".google.com", "expires": future_exp},
+            {"name": "SID", "value": "sid_youtube_bad", "domain": ".youtube.com", "expires": future_exp},
+            {"name": "SID", "value": "sid_vn_bad", "domain": ".google.com.vn", "expires": future_exp},
+            {"name": "__Secure-1PSID", "value": "p1_vn_bad", "domain": ".google.com.vn", "expires": future_exp},
+            {"name": "LSID", "value": "lsid_accounts_bad", "domain": "accounts.google.com", "expires": future_exp},
+            {"name": "__Host-GAPS", "value": "gaps_accounts_bad", "domain": "accounts.google.com", "expires": future_exp},
+            {"name": "__Host-1PLSID", "value": "h1_accounts_bad", "url": "https://accounts.google.com/", "expires": future_exp},
+            {"name": "OSID", "value": "osid_flow", "domain": "flow.google.com", "expires": future_exp},
+            {"name": "_ga", "value": "ga_2fa_bad", "domain": ".2fa.live", "expires": future_exp},
+            {"name": "_GRECAPTCHA", "value": "rcap_drop", "domain": "flow.google.com", "expires": future_exp},
+            {"name": "HSID", "value": "expired_hsid", "domain": ".google.com", "expires": time.time() - 60},
+        ]
+
+        hdr, kept = gvt.filter_flow_cookies(mixed_cookies, allow_labs=False, essential_only=False)
+        pairs = dict(part.split("=", 1) for part in hdr.split("; ") if "=" in part)
+        self.assertEqual(pairs.get("SID"), "sid_google_com")
+        self.assertEqual(pairs.get("__Secure-1PSID"), "p1_google_com")
+        self.assertEqual(pairs.get("__Secure-3PSID"), "p3_google_com")
+        self.assertEqual(pairs.get("OSID"), "osid_flow")
+        for blocked in ("LSID", "__Host-GAPS", "__Host-1PLSID", "_ga", "_GRECAPTCHA", "HSID"):
+            self.assertNotIn(blocked, pairs)
+        self.assertEqual(len(kept), 4)
+
+        ctx = gvt._ExtBrowserContext(None, profile_name="flow_acc_7")
+        ctx.add_cookies(mixed_cookies)
+        self.assertNotIn("sid_vn_bad", ctx._cookie_hdr)
+        self.assertNotIn("gaps_accounts_bad", ctx._cookie_hdr)
+        self.assertNotIn("ga_2fa_bad", ctx._cookie_hdr)
+        self.assertIn("SID=sid_google_com", ctx._cookie_hdr)
+        self.assertIn("OSID=osid_flow", ctx._cookie_hdr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            shared_dir = Path(tmp) / "data" / "google_flow_grok"
+            cdir = shared_dir / "cookies"
+            cdir.mkdir(parents=True)
+            (cdir / "unit_flow_acc_7.json").write_text(json.dumps({"cookies": mixed_cookies}), encoding="utf-8")
+            with patch.object(gvt, "_resolve_flow_shared_dir", return_value=shared_dir), \
+                 patch.object(gvt, "_resolve_google_profile_name", return_value="unit_flow_acc_7"):
+                disk_hdr = gvt._load_flow_cookie_header("unit_flow_acc_7")
+            self.assertIn("SID=sid_google_com", disk_hdr)
+            self.assertIn("OSID=osid_flow", disk_hdr)
+            self.assertNotIn("sid_vn_bad", disk_hdr)
+            self.assertNotIn("gaps_accounts_bad", disk_hdr)
+            self.assertNotIn("lsid_accounts_bad", disk_hdr)
+
+        seen_headers = []
+
+        def _fake_cffi_get(url, headers=None, **kwargs):
+            seen_headers.append(dict(headers or {}))
+            return types.SimpleNamespace(
+                status_code=200,
+                url="https://flow.google.com/project/866b476d-5baa-46a5-8ead-47fc8c874a9c",
+                text='{"SNlM0e":"valid_tok"}',
+            )
+
+        with patch.object(mt.cffi_requests, "get", side_effect=_fake_cffi_get):
+            ok_chk, info_chk = mt._http_check_flow_cookies(
+                mixed_cookies, "866b476d-5baa-46a5-8ead-47fc8c874a9c"
+            )
+        self.assertTrue(ok_chk)
+        self.assertEqual(info_chk, "866b476d-5baa-46a5-8ead-47fc8c874a9c")
+        sent_ck = seen_headers[0]["Cookie"]
+        self.assertIn("SID=sid_google_com", sent_ck)
+        self.assertNotIn("sid_vn_bad", sent_ck)
+        self.assertNotIn("gaps_accounts_bad", sent_ck)
+
+    def test_nha_xuong_script_ai_and_clean_fallback(self):
+        import importlib.util
+        gen_path = ROOT_DIR / "Template" / "Nhà Xưởng" / "generator.py"
+        spec = importlib.util.spec_from_file_location("nha_xuong_gen_unit", str(gen_path))
+        gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gen)
+
+        hat_title = "Mũ Lông Giữ Ấm Mùa Đông 3 Trong 1, Che Đầu Tai Mặt Cổ, Vải Nhẹ, Dây Rút Điều Chỉnh Theo Khuôn Mặt"
+        hat_clean = gen._extract_short_vn_name(hat_title)
+        self.assertIn("mũ lông giữ ấm mùa đông 3 trong 1", hat_clean)
+        self.assertNotRegex(hat_clean, r"mùa đông\s+3$")
+
+        cooker_title = "Bếp nướng lẩu điện đa năng 3L Bear DKL-C15G1 - 2 trong 1 - Mâm nhiệt chống dính"
+        cooker_clean = gen._extract_short_vn_name(cooker_title)
+        self.assertEqual(cooker_clean, "bếp nướng lẩu điện đa năng 2 trong 1")
+        self.assertNotIn("dkl-c15g1", cooker_clean.lower())
+        self.assertNotIn("chống dính", cooker_clean.lower())
+
+        bat_title = "pin maxel nhỏ,nhí,đen,3A.lắp remote máy lạnh,tivi,chuột máy tính...(không xài miro Karaoke"
+        bat_clean = gen._extract_short_vn_name(bat_title)
+        self.assertIn("ba a", bat_clean.lower())
+        self.assertIn("maxell", bat_clean.lower())
+        self.assertNotIn("(", bat_clean)
+
+        combo_title = "【Giảm giá 50%】COMBO 5 HỘP = 50 LƯỠI )DAO LAM CROMA HÀNG LOẠI 1 CẠO SI"
+        combo_clean = gen._extract_short_vn_name(combo_title)
+        self.assertNotIn(")", combo_clean)
+        self.assertNotIn("=", combo_clean)
+        self.assertIn("dao lam croma", combo_clean)
+
+        # Tier 2 fallback: 6 hooks, 39-53 spoken words, rejects ALL-CAPS / broken parenthesis description lines
+        bad_desc = (
+            "️ MŨ PHAO TRÙM ĐẦU LÓT LÔNG KÈM KHẨU TRANG\n"
+            "• Thiết kế vải phao mềm mại giữ ấm quanh mặt hiệu quả.\n"
+            "- Pin maexl đũa( nhỏ)nhí, (không phải bin tiểu 2A để míc karaoke không dùng.\n"
+        )
+        fb = gen._build_fallback_script_variants(hat_title, bad_desc, "71K", "80K", "200", "150")
+        self.assertEqual(len(fb["variants"]), 6)
+        for v in fb["variants"]:
+            for sk in ("scene1", "scene2", "scene3"):
+                joined = " ".join(v[sk])
+                self.assertNotIn("MŨ PHAO TRÙM ĐẦU", joined)
+                self.assertNotIn("(", joined)
+                self.assertNotIn("\ufe0f", joined)
+                w_cnt = gen._count_spoken_words_vn(" ".join(x.split('"', 1)[1].rstrip('"') for x in v[sk]))
+                self.assertGreaterEqual(w_cnt, 39, msg=f"{sk}: {v[sk]}")
+                self.assertLessEqual(w_cnt, 53, msg=f"{sk}: {v[sk]}")
+
+        # Tier 1 AI CLIProxy mocked response + selective refresh_unrendered_scripts_for_product
+        ai_json = {
+            "clean_spoken_name": "mũ lông giữ ấm mùa đông 3 trong 1",
+            "prod_type_en": "plush winter 3-in-1 windproof trappers beanie with neck gaiter",
+            "prod_scale_en": "true-to-life adult winter hat held naturally in hand",
+            "variants": [
+                {
+                    "hook_style": f"Hook {idx}",
+                    "scene1": [
+                        '[0.0-3.5s] "Các bác nhìn kỹ mẫu này giúp em nhé."',
+                        '[3.5-7.6s] "Chiếc mũ lông giữ ấm mùa đông 3 trong 1 này đang được trợ giá cực kỳ rẻ tại xưởng."',
+                        '[7.6-10.0s] "Bấm ngay giỏ hàng góc trái để xem giá ưu đãi hôm nay."',
+                    ],
+                    "scene2": [
+                        '[0.0-3.6s] "Giá không phải 200, không phải 150, 80K cũng không luôn."',
+                        '[3.6-6.2s] "Tùy từng tài khoản mà sàn áp mức giảm riêng rất sâu."',
+                        '[6.2-10.0s] "Mở giỏ hàng góc trái thấy dưới 80K là chốt ngay giúp em nhé."',
+                    ],
+                    "scene3": [
+                        '[0.0-3.7s] "Mẫu mũ lông che đầu tai mặt cổ vải nhẹ có dây rút điều chỉnh rất êm."',
+                        '[3.7-7.0s] "Hàng kiểm tra kỹ từng đường may tại tổng kho trước khi đóng gói gửi đi."',
+                        '[7.0-10.0s] "Ưu đãi chớp nhoáng hôm nay hết suất là về giá gốc đó ạ."',
+                    ],
+                }
+                for idx in range(1, 7)
+            ],
+        }
+
+        class _FakeResp:
+            def __init__(self, obj):
+                self._b = json.dumps({"choices": [{"message": {"content": json.dumps(obj, ensure_ascii=False)}}]}).encode("utf-8")
+
+            def read(self):
+                return self._b
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp) / "1733453125312873890"
+            (pdir / "product_images").mkdir(parents=True)
+            (pdir / "product_images" / "prod_1.jpg").write_bytes(b"\xff\xd8\xff\xe0" + (b"\x00" * 5000))
+            (pdir / "product_images" / "info.json").write_text(
+                json.dumps({"product_id": "1733453125312873890", "title": hat_title, "price": 70928, "description": bad_desc}),
+                encoding="utf-8",
+            )
+            fake_chars = {
+                "default_videos_per_character": 1,
+                "voices": {"nv1": {"name": "NV1", "voice_id": "v1_id", "region": "north", "gender": "female", "voice_prompt_en": "vn"}},
+                "characters": {"nv1": {"enabled": True, "default_voice": "nv1"}},
+            }
+            # Simulate offline generation -> fallback -> then refresh only unrendered scenes with mocked AI
+            with patch.dict("os.environ", {"NHXUONG_DISABLE_AI_SCRIPT": "1"}):
+                pr = gen.generate_project_from_template("1733453125312873890", str(pdir), {"title": hat_title, "price": 70928, "description": bad_desc}, fake_chars, videos_per_character=1)
+            self.assertEqual(pr["script_source"], "fallback")
+            # Mark scene v1_s1 as already rendered (>50KB) with sentinel prompt, leave v1_s2/v1_s3 unrendered
+            (pdir / "v1_s1.mp4").write_bytes(b"\x00" * 60000)
+            pr_disk = json.loads((pdir / "prompts.json").read_text(encoding="utf-8"))
+            pr_disk["videos"]["v1"]["scenes"][0]["prompt"] = pr_disk["videos"]["v1"]["scenes"][0]["prompt"].replace("7.5-10.0s", "7.5-9.9s")
+            pr_disk["videos"]["v1"]["scenes"][1]["model_key"] = "macaron_cookie_r2v_10s"
+            (pdir / "prompts.json").write_text(json.dumps(pr_disk, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            with patch.dict("os.environ", {"NHXUONG_DISABLE_AI_SCRIPT": "0"}), \
+                 patch.object(gen.socket, "create_connection", return_value=MagicMock()), \
+                 patch.object(gen.urllib.request, "urlopen", return_value=_FakeResp(ai_json)):
+                rf = gen.refresh_unrendered_scripts_for_product("1733453125312873890", str(pdir), use_ai=True, characters_data=fake_chars)
+            self.assertTrue(rf["ok"])
+            self.assertEqual(rf["rendered_skipped"], 1)
+            self.assertEqual(rf["updated_scenes"], 2)
+            self.assertTrue(str(rf["source"]).startswith("cliproxy:"))
+
+            updated_pr = json.loads((pdir / "prompts.json").read_text(encoding="utf-8"))
+            # Rendered s1 untouched
+            self.assertIn("7.5-9.9s", updated_pr["videos"]["v1"]["scenes"][0]["prompt"])
+            # Unrendered s2 cleared macaron model_key and got AI script
+            self.assertNotIn("model_key", updated_pr["videos"]["v1"]["scenes"][1])
+            self.assertIn("Tùy từng tài khoản mà sàn áp mức giảm riêng rất sâu", updated_pr["videos"]["v1"]["scenes"][1]["prompt"])
+            # Unrendered spec_v1.json synced with AI dialogue
+            spec_v1 = json.loads((pdir / "spec_v1.json").read_text(encoding="utf-8"))
+            self.assertTrue(any("GIẢM RIÊNG" in ph[0] for ph in spec_v1["scenes"][1]["phrases"]))
+
+        # Million-scale spoken price tiers + clean 3-digit tiers + Omega-3 acceptance + voice preservation on [8]
+        self.assertEqual(gen._parse_price_k("1641226"), ("1 triệu 6", "1 triệu 7", "2 triệu rưỡi", "2 triệu"))
+        self.assertEqual(gen._parse_price_k("136000"), ("136K", "140K", "300", "200"))
+        self.assertEqual(gen._parse_price_k("69.000₫"), ("69K", "70K", "200", "150"))
+        omega_ok = dict(ai_json, clean_spoken_name="viên dầu cá bổ sung Omega-3")
+        self.assertIsNotNone(gen._validate_ai_script_payload(omega_ok, "BioSchwartz Deep Sea Fish Oil 120 Viên nang Omega-3"))
+        self.assertEqual(gen._count_token_spoken_words("89K"), 4)
+        self.assertEqual(gen._count_token_spoken_words("150"), 4)
+        self.assertEqual(gen._count_token_spoken_words("200"), 2)
+        self.assertEqual(gen._count_token_spoken_words("70K"), 3)
+
+        fb_cooker = gen._build_fallback_script_variants(
+            "[KOC] Bếp nướng lẩu điện đa năng 3L Bear",
+            "Mâm nhiệt chống dính hai ngăn công suất mạnh mẽ tiện lợi.",
+            "1 triệu 6",
+            "1 triệu 7",
+            "2 triệu rưỡi",
+            "2 triệu",
+        )
+        self.assertIn("cái này là cho các bác này", " ".join(fb_cooker["variants"][0]["scene1"]).lower())
+        self.assertIn("cho nguyên siêu phẩm", " ".join(fb_cooker["variants"][1]["scene1"]).lower())
+        for var in fb_cooker["variants"]:
+            for sk in ("scene1", "scene2", "scene3"):
+                wc = gen._count_spoken_words_vn(" ".join(x.split('"', 1)[1].rstrip('"') for x in var[sk]))
+                self.assertGreaterEqual(wc, 39, msg=f"{sk} ({wc}w): {var[sk]}")
+                self.assertLessEqual(wc, 53, msg=f"{sk} ({wc}w): {var[sk]}")
+
+        mt_src = (SCRIPTS_DIR / "run_all_7_videos_mt.py").read_text(encoding="utf-8")
+        self.assertIn("HTTP 401 UNAUTHENTICATED", mt_src)
+        self.assertIn('task_dict.get("_http401_cnt", 0) >= 3', mt_src)
+        self.assertIn('kind != "rate_limit" and any(k in err_low_r', mt_src)
+
+    def test_rate_limit_cooldown_not_wiped_on_context_reopen(self):
+        mt_src = (SCRIPTS_DIR / "run_all_7_videos_mt.py").read_text(encoding="utf-8")
+        esm_src = (SCRIPTS_DIR / "engine_settings_manager.py").read_text(encoding="utf-8")
+        self.assertIn("if rate_limit_until.get(p_name, 0.0) > now_v:", mt_src)
+        self.assertIn("active_rl_until = float(rate_limit_until.get(prof_name, 0.0) or 0.0)", mt_src)
+        self.assertIn("unhealthy_accounts[p_name] = max(unhealthy_accounts.get(p_name, 0.0), prev_rl_until)", mt_src)
+        self.assertIn('cooldown_sec=(20.0 if _th_kind == "rate_limit" else None)', esm_src)
+
+    def test_hot_reload_cookie_clears_auth_quarantine(self):
+        mt_src = (SCRIPTS_DIR / "run_all_7_videos_mt.py").read_text(encoding="utf-8")
+        self.assertIn("disk_fresh = _load_fresh_disk_cookies_acc(prof_name)\n", mt_src)
+        self.assertNotIn("disk_fresh = _load_fresh_disk_cookies_acc(prof_name) if force_reopen else []", mt_src)
+        self.assertIn("[Hot-Reload Cookie]", mt_src)
+
+    def test_multi_account_rate_limit_stagger_and_ext_reset(self):
+        mt_src = (SCRIPTS_DIR / "run_all_7_videos_mt.py").read_text(encoding="utf-8")
+        esm_src = (SCRIPTS_DIR / "engine_settings_manager.py").read_text(encoding="utf-8")
+        self.assertIn("_GLOBAL_LAST_GEN_RPC_TS", mt_src)
+        self.assertIn('if rpcid != "maseQ":', mt_src)
+        self.assertIn("_EXT_RCAP_TMT_STREAK[0] >= 2", mt_src)
+        self.assertIn("and not (cur_tmt_st >= 1 and page is not None)", mt_src)
+        self.assertIn("upsample_cool_until", mt_src)
+        self.assertIn("rl_end + 180.0", mt_src)
+        self.assertIn('max_retries=(0 if meta.get("strict_profile_only") else 2)', esm_src)
+
+    def test_rate_limit_recovery_no_grecaptcha_wipe_and_thumb_pacing(self):
+        mt_src = (SCRIPTS_DIR / "run_all_7_videos_mt.py").read_text(encoding="utf-8")
+        self.assertIn("pw_should_clear = False", mt_src)
+        self.assertIn("rl_st_cur in (3, 6, 9, 12)", mt_src)
+        self.assertIn('+ 5.5) if rpcid != "maseQ"', mt_src)
+        self.assertIn(
+            "upsample_cool_until[p_name] = max(float(upsample_cool_until.get(p_name, 0.0) or 0.0), rl_end_u + 60.0)",
+            mt_src,
+        )
+        self.assertIn("upsample_fail_cool_until = {}", mt_src)
+        self.assertIn("upsample_cool_until.pop(p_name, None)", mt_src)
+        self.assertIn("thumb_exec_lock = threading.Lock()", mt_src)
+        self.assertIn(
+            "if now_r >= float(_EXT_CAPTCHA_COOL_UNTIL[0] or 0.0) and int(_ACC_TMT_STREAK.get(acc_key, 0) or 0) >= 2:",
+            mt_src,
+        )
+        self.assertIn("time.time() + 60.0", mt_src)
+        self.assertIn("random.uniform(5.0, 35.0)", mt_src)
+
+    def test_720p_tmp_resume_upsample_priority_and_auth_poll_refresh(self):
+        mt_src = (SCRIPTS_DIR / "run_all_7_videos_mt.py").read_text(encoding="utf-8")
+        self.assertIn("has_720p_tmp_resume", mt_src)
+        self.assertIn("Resuming 720p backup -> queueing 1080p Upsample (0 credits)", mt_src)
+        self.assertIn("upsample_rl_streak = {}", mt_src)
+        self.assertIn("int(q_it.get(\"retries\", 0) or 0) <= 5", mt_src)
+        self.assertIn("tiếp tục poll 720p!", mt_src)
+        self.assertIn('t["_auth_poll_refreshed"] = True', mt_src)
+        self.assertIn("need_hits = 5", mt_src)
+        self.assertIn("need_sec = 45", mt_src)
+
+    def test_base_720p_rpc5_cross_account_fallback_and_hot_retry_queue(self):
+        mt_src = (SCRIPTS_DIR / "run_all_7_videos_mt.py").read_text(encoding="utf-8")
+        self.assertIn("Base 720p rpc_err:[5] trên", mt_src)
+        self.assertIn("UUID cũ báo rpc_err:[5] trên mọi tài khoản đang bật", mt_src)
+        self.assertIn("pending_retry_pids.json", mt_src)
+        self.assertIn("def _enqueue_single_product(pid: str, re_enqueue_existing: bool = False):", mt_src)
+        self.assertIn("active_mt_runner.json", mt_src)
+
 
 if __name__ == "__main__":
     unittest.main()

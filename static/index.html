@@ -3303,6 +3303,33 @@
         </div>
       </div>
 
+      <!-- KHỐI 0: THƯ MỤC LƯU DỮ LIỆU OUTPUT (VIDEO FINAL, ẢNH, DỰ ÁN) -->
+      <div class="card" style="margin-bottom:12px; border-color:rgba(245,158,11,0.45);">
+        <div class="card-title">
+          <span>📁 0. Thư Mục Lưu Dữ Liệu Output (`output_root_dir` — Video Final, Ảnh, Dự Án)</span>
+          <span id="lblOutputDiskFree"
+            style="font-size:11.5px; color:#fbbf24; font-weight:700; padding:3px 10px; border-radius:999px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35);">
+            💾 Đang kiểm tra dung lượng...
+          </span>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+          <input type="text" id="inpOutputRootDir"
+            style="flex:1; min-width:280px; font-family:monospace; font-size:12.5px;"
+            placeholder="Để trống = mặc định trong thư mục tool • VD: F:\Video OutPut SkillAutoVeo"
+            oninput="updateOutputRootPreview()" />
+          <button type="button" class="btn btn-amber" onclick="pickOutputRootFolder()">📂 Chọn Thư Mục...</button>
+          <button type="button" class="btn btn-outline" onclick="openOutputRootFolder()">📂 Mở Thư Mục</button>
+          <button type="button" class="btn btn-outline" onclick="resetOutputRootFolder()">↩️ Mặc Định</button>
+        </div>
+        <div id="outputRootPathsPreview"
+          style="font-size:11px; color:#cbd5e1; background:#090d16; border:1px solid var(--border); border-radius:8px; padding:8px 10px; line-height:1.55;">
+          Đang tải đường dẫn lưu trữ...
+        </div>
+        <div style="font-size:10.5px; color:var(--muted); margin-top:6px;">
+          💡 Thay đổi thư mục Output và bấm <b>💾 Lưu Toàn Bộ Cài Đặt</b> để toàn bộ Video Final, Ảnh Ref/Thumbnail và Dự Án mới lưu sang ổ/thư mục đã chọn (dữ liệu cũ nếu có cần chuyển thủ công hoặc giữ nguyên).
+        </div>
+      </div>
+
       <!-- KHỐI 1: THÔNG SỐ PHẦN CỨNG MÁY TÍNH & TỐI ƯU SỐ LUỒNG RENDER FFMPEG -->
       <div class="card" style="margin-bottom:12px; border-color:rgba(16,185,129,0.38);">
         <div class="card-title">
@@ -6595,6 +6622,8 @@
 
       STATE.projects = st.projects || [];
       STATE.finalVideosDir = st.final_videos_dir || "final_videos";
+      STATE.projectsDir = st.projects_dir || "projects";
+      STATE.outputRootDir = st.output_root_dir || "";
       STATE.roles = st.role_skills || [];
       STATE.accounts = st.accounts || {};
       STATE.voicesAndChars = st.voices_and_characters || { saved_characters: [], custom_voices: [], builtin_voices: [] };
@@ -7878,6 +7907,56 @@
       box.style.display = box.style.display === "none" ? "block" : "none";
     }
 
+    function updateOutputRootPreview(cfgOverride = null) {
+      const inp = document.getElementById("inpOutputRootDir");
+      const raw = (inp ? inp.value : "").trim().replace(/[\\/]+$/, "");
+      const prevEl = document.getElementById("outputRootPathsPreview");
+      const diskEl = document.getElementById("lblOutputDiskFree");
+      const cfg = cfgOverride || STATE.engineSettings || {};
+      if (diskEl) {
+        const freeGb = cfg.output_disk_free_gb;
+        const totGb = cfg.output_disk_total_gb;
+        diskEl.textContent = (freeGb !== undefined && freeGb !== null && Number(totGb || 0) > 0)
+          ? `💾 Ổ đang dùng còn trống: ${freeGb} GB / ${totGb} GB`
+          : "💾 Sẵn sàng";
+      }
+      if (!prevEl) return;
+      const sep = "\\";
+      const fv = raw ? `${raw}${sep}final_videos` : (cfg.final_videos_dir || "final_videos");
+      const prj = raw ? `${raw}${sep}projects` : (cfg.projects_dir || "projects");
+      const th = raw ? `${raw}${sep}thumbnails` : (cfg.thumbnails_dir || "thumbnails");
+      const fsh = raw ? `${raw}${sep}fashion_motion_projects` : (cfg.fashion_projects_dir || "fashion_motion_projects");
+      prevEl.innerHTML =
+        `🎬 Video Final: <code>${fv}</code><br>` +
+        `📁 Dự án &amp; Cảnh quay: <code>${prj}</code><br>` +
+        `🖼️ Ảnh Thumbnail: <code>${th}</code> • 👗 Thời Trang: <code>${fsh}</code>`;
+    }
+
+    async function pickOutputRootFolder() {
+      const inp = document.getElementById("inpOutputRootDir");
+      const initDir = (inp && inp.value.trim()) || STATE.outputRootDir || STATE.finalVideosDir || "";
+      if (typeof toast === "function") toast("📂 Đang mở cửa sổ chọn thư mục lưu Video Output...", "info");
+      const res = await apiPost("/api/pick-folder", { initial_dir: initDir });
+      if (res && res.ok && res.path) {
+        if (inp) inp.value = res.path;
+        updateOutputRootPreview();
+        if (typeof toast === "function") toast(`✅ Đã chọn thư mục Output: ${res.path} (Bấm Lưu Toàn Bộ Cài Đặt để áp dụng)`, "ok");
+      } else if (res && !res.cancelled && res.error) {
+        alert("Không thể mở hộp thoại chọn thư mục: " + res.error);
+      }
+    }
+
+    async function openOutputRootFolder() {
+      const val = (document.getElementById("inpOutputRootDir")?.value || "").trim();
+      await openFolder(val || "output_root");
+    }
+
+    function resetOutputRootFolder() {
+      const inp = document.getElementById("inpOutputRootDir");
+      if (inp) inp.value = "";
+      updateOutputRootPreview();
+    }
+
     async function loadSettingsTab(force = false) {
       const res = await apiGet("/api/settings");
       if (!res || !res.ok) return;
@@ -7892,6 +7971,10 @@
       const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
       const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
       const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+
+      // 0. Bind Output Root Storage Folder
+      setVal("inpOutputRootDir", cfg.output_root_dir || "");
+      updateOutputRootPreview(cfg);
 
       // 1. Bind Hardware Cards
       setText("hwCpuName", hw.cpu_name || "CPU Multi-Core");
@@ -8542,7 +8625,10 @@
         if (cid && sel.value) catMap[cid] = sel.value;
       });
       const selMode = document.getElementById("selFlowConcurrencyMode")?.value || "optimal";
+      const prevOutRoot = String(STATE.outputRootDir || (STATE.engineSettings && STATE.engineSettings.output_root_dir) || "").trim();
+      const nextOutRoot = String(document.getElementById("inpOutputRootDir")?.value || "").trim();
       const payload = {
+        output_root_dir: nextOutRoot,
         auto_hardware_tuning: !!document.getElementById("chkAutoHardwareTuning")?.checked,
         ffmpeg_render_workers: Number(document.getElementById("inpFfmpegWorkers")?.value || 3),
         ffmpeg_threads_per_job: Number(document.getElementById("inpFfmpegThreadsPerJob")?.value || 4),
@@ -8579,8 +8665,17 @@
       const res = await apiPost("/api/settings/save", payload);
       if (res && res.ok) {
         STATE.engineSettings = res.settings;
-        alert("✅ Đã lưu Cấu Hình Góc Máy B-Roll, Hiệu Ứng Prompt AI, Kho Template Subtitle, Kho Template Thumbnail & Đa Luồng!");
+        if (res.settings) {
+          STATE.finalVideosDir = res.settings.final_videos_dir || STATE.finalVideosDir;
+          STATE.projectsDir = res.settings.projects_dir || STATE.projectsDir;
+          STATE.outputRootDir = res.settings.output_root_dir || "";
+        }
+        alert("✅ Đã lưu Cấu Hình Thư Mục Output, Góc Máy B-Roll, Hiệu Ứng Prompt AI, Kho Template Subtitle, Kho Template Thumbnail & Đa Luồng!");
         await loadSettingsTab(false);
+        const savedOutRoot = String((res.settings && res.settings.output_root_dir) || "").trim();
+        if (savedOutRoot !== prevOutRoot) {
+          await refreshAll(false);
+        }
       } else {
         alert("Lỗi khi lưu cài đặt: " + ((res && res.error) || "Không xác định"));
       }

@@ -15,11 +15,21 @@ from uuid import uuid4
 
 from PIL import Image, ImageOps
 
+import sys as _sys_te
 ROOT = Path(__file__).resolve().parents[2]
+_SCRIPTS_TE = str(Path(__file__).resolve().parent)
+if _SCRIPTS_TE not in _sys_te.path:
+    _sys_te.path.insert(0, _SCRIPTS_TE)
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
 TEMPLATES_ROOT = ROOT / "Template"
 ASSETS = TEMPLATES_ROOT / "Bien Hinh Thoi Trang"
 ALT_DEMO_ASSETS = TEMPLATES_ROOT / "Biến hình Làm nông, Bán cá" / "Video mẫu"
-JOBS = ROOT / "projects"
+JOBS = Path(_sp.get_projects_dir()) if _sp is not None else (ROOT / "projects")
+FINAL_VIDEOS_DIR = Path(_sp.get_final_videos_dir()) if _sp is not None else (ROOT / "final_videos")
+THUMBS_ROOT_DIR = Path(_sp.get_thumbnails_dir()) if _sp is not None else (ROOT / "thumbnails")
 LOCK = threading.RLock()
 _QUEUE_COND = threading.Condition()
 _ACTIVE_JOBS: set[str] = set()
@@ -1454,7 +1464,7 @@ def run(folder, state, runner=None):
         except Exception as ex_th:
             update(f"Bỏ qua tự tạo thumbnail: {ex_th}")
         try:
-            fv_dir = ROOT / "final_videos"
+            fv_dir = Path(FINAL_VIDEOS_DIR)
             fv_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(final, fv_dir / f"{state['id']}_{state['preset']}_final.mp4")
         except OSError:
@@ -1513,7 +1523,7 @@ def project_view(folder, state=None):
     for th_cand in (
         Path(str(state.get("thumbnail_path") or "")) if state.get("thumbnail_path") else None,
         folder / "thumbnails" / f"{pid}_nv1_v1_thumb.jpg",
-        ROOT / "thumbnails" / f"{pid}_nv1_v1_thumb.jpg",
+        Path(THUMBS_ROOT_DIR) / f"{pid}_nv1_v1_thumb.jpg",
     ):
         if th_cand and th_cand.is_file() and th_cand.stat().st_size > 1000:
             real_thumb = str(th_cand)

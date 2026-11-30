@@ -47,8 +47,10 @@ import template_manager as _tm
 import product_crawler_bridge as _pcb
 import character_library_manager as _clm
 import engine_settings_manager as _esm
+import storage_paths as _sp
 
-FINAL_VIDEOS_DIR = _sws.FINAL_VIDEOS_DIR
+FINAL_VIDEOS_DIR = Path(_sp.get_final_videos_dir())
+FASHION_PROJECTS_DIR = Path(_sp.get_fashion_projects_dir())
 _SWS_MTIME = 0.0
 _TM_MTIME = 0.0
 _PCB_MTIME = 0.0
@@ -188,7 +190,7 @@ def delete_project_safe(project_id: str) -> dict:
     ]
     idx = [p for p in idx if p.get("id") != project_id]
     core._save_projects_index(idx)
-    allowed_bases = [core.PROJECTS_DIR.resolve(), (SKILL_DIR / "fashion_motion_projects").resolve()]
+    allowed_bases = [Path(core.PROJECTS_DIR).resolve(), Path(FASHION_PROJECTS_DIR).resolve()]
     cand_dirs = list(extra_dirs)
     for base_dir in allowed_bases:
         cand_dirs.append(base_dir / project_id)
@@ -219,8 +221,8 @@ def retry_project_scene(body: dict) -> dict:
     if not pid or Path(pid).name != pid or pid in (".", ".."):
         return {"ok": False, "error": "Mã dự án không hợp lệ."}
 
-    pdir = core.PROJECTS_DIR / pid
-    fashion_dir = SKILL_DIR / "fashion_motion_projects" / pid
+    pdir = Path(core.PROJECTS_DIR) / pid
+    fashion_dir = Path(FASHION_PROJECTS_DIR) / pid
     ensure_captcha_solver_window_if_needed()
 
     # 1. Transform #006+
@@ -365,22 +367,41 @@ def retry_project_scene(body: dict) -> dict:
                         fp.unlink()
                     except OSError:
                         pass
-            for sec in ("scene_errors", "submitted", "scene_jobs"):
+            for sec in ("scene_errors", "submitted", "scene_jobs", "scene_uuids", "scene_accounts", "rpc5_retried"):
                 if isinstance(st_data.get(sec), dict):
                     for k_del in list(st_data[sec].keys()):
                         kl = str(k_del).lower()
                         if any(kl.startswith(f"{km}_s{scene_num}") or kl == f"{km}_ffmpeg" for km in keys_match):
                             st_data[sec].pop(k_del, None)
+            if isinstance(st_data.get("failed_scenes"), list):
+                st_data["failed_scenes"] = [
+                    x for x in st_data["failed_scenes"]
+                    if not any(str(x).lower().startswith(f"{km}_s{scene_num}") for km in keys_match)
+                ]
             if isinstance(st_data.get("built_finals"), list):
                 st_data["built_finals"] = [x for x in st_data["built_finals"] if str(x).lower() not in keys_match]
         elif keys_match:
             # Retry toàn bộ các cảnh chưa xong/lỗi của biến thể vkey
-            for sec in ("scene_errors", "submitted", "scene_jobs"):
+            for sec in ("scene_errors", "submitted", "scene_jobs", "rpc5_retried"):
                 if isinstance(st_data.get(sec), dict):
                     for k_del in list(st_data[sec].keys()):
                         kl = str(k_del).lower()
                         if any(kl.startswith(km + "_") or kl == km for km in keys_match):
                             st_data[sec].pop(k_del, None)
+            for sec in ("scene_uuids", "scene_accounts"):
+                if isinstance(st_data.get(sec), dict):
+                    for k_del in list(st_data[sec].keys()):
+                        kl = str(k_del).lower()
+                        if any(kl.startswith(km + "_") or kl == km for km in keys_match):
+                            mp4_ok = (pdir / f"{k_del}.mp4").is_file() and (pdir / f"{k_del}.mp4").stat().st_size > 50_000
+                            tmp_ok = (pdir / f"{k_del}.mp4.720p.tmp").is_file() and (pdir / f"{k_del}.mp4.720p.tmp").stat().st_size > 50_000
+                            if not mp4_ok and not tmp_ok:
+                                st_data[sec].pop(k_del, None)
+            if isinstance(st_data.get("failed_scenes"), list):
+                st_data["failed_scenes"] = [
+                    x for x in st_data["failed_scenes"]
+                    if not any(str(x).lower().startswith(km + "_") or str(x).lower() == km for km in keys_match)
+                ]
             for k_it in keys_match:
                 for fp in pdir.glob(f"{k_it}_s*.mp4*"):
                     if fp.stat().st_size < 50_000 or fp.name.endswith(".tmp"):
@@ -393,8 +414,20 @@ def retry_project_scene(body: dict) -> dict:
                 st_data["built_finals"] = [x for x in st_data["built_finals"] if str(x).lower() not in keys_match]
         else:
             # Retry toàn bộ cảnh lỗi của cả dự án
+            err_keys = list(st_data["scene_errors"].keys()) if isinstance(st_data.get("scene_errors"), dict) else []
+            for k_err in err_keys:
+                mp4_p = pdir / f"{k_err}.mp4"
+                mp4_ok = mp4_p.is_file() and mp4_p.stat().st_size > 50_000
+                if not mp4_ok:
+                    for sec in ("scene_uuids", "scene_accounts", "submitted", "scene_jobs", "rpc5_retried"):
+                        if isinstance(st_data.get(sec), dict):
+                            st_data[sec].pop(k_err, None)
             if isinstance(st_data.get("scene_errors"), dict):
                 st_data["scene_errors"].clear()
+            if isinstance(st_data.get("rpc5_retried"), dict):
+                st_data["rpc5_retried"].clear()
+            if isinstance(st_data.get("failed_scenes"), list):
+                st_data["failed_scenes"].clear()
             for fp in pdir.glob("*.mp4.720p.tmp"):
                 try:
                     fp.unlink()
@@ -406,6 +439,25 @@ def retry_project_scene(body: dict) -> dict:
                 st_path.write_text(json.dumps(st_data, ensure_ascii=False, indent=2), encoding="utf-8")
             except Exception:
                 pass
+
+        try:
+            retry_file = SKILL_DIR / "flow_final_pipeline" / "pending_retry_pids.json"
+            retry_file.parent.mkdir(parents=True, exist_ok=True)
+            retry_list = []
+            if retry_file.is_file():
+                try:
+                    loaded_r = json.loads(retry_file.read_text(encoding="utf-8"))
+                    if isinstance(loaded_r, list):
+                        retry_list = [str(x).strip() for x in loaded_r if str(x).strip()]
+                except Exception:
+                    retry_list = []
+            if pid not in retry_list:
+                retry_list.append(pid)
+            tmp_rf = retry_file.with_suffix(".tmp")
+            tmp_rf.write_text(json.dumps(retry_list, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp_rf.replace(retry_file)
+        except Exception:
+            pass
 
         spawn_res = _pcb.enqueue_or_spawn_mt_pipeline([pid])
         sync_web_ui(force=True)
@@ -1351,15 +1403,29 @@ def _resolve_allowed_media_path(fpath_str: str) -> tuple:
 
     roots = [SKILL_DIR.resolve()]
     extra_candidates = []
+    for attr_dir in (FINAL_VIDEOS_DIR, FASHION_PROJECTS_DIR, getattr(core, "PROJECTS_DIR", None)):
+        if attr_dir:
+            extra_candidates.append(attr_dir)
     try:
-        if FINAL_VIDEOS_DIR:
-            extra_candidates.append(FINAL_VIDEOS_DIR)
+        sp_info = _sp.get_all_storage_paths()
+        for k_sp in (
+            "effective_output_root_dir",
+            "final_videos_dir",
+            "projects_dir",
+            "thumbnails_dir",
+            "fashion_projects_dir",
+            "workflow_outputs_dir",
+            "output_videos_dir",
+        ):
+            if sp_info.get(k_sp):
+                extra_candidates.append(sp_info[k_sp])
     except Exception:
         pass
     try:
-        cfg_dir = (_esm.load_engine_settings() or {}).get("final_videos_dir")
-        if cfg_dir:
-            extra_candidates.append(cfg_dir)
+        cfg_es = _esm.load_engine_settings() or {}
+        for k_cfg in ("output_root_dir", "effective_output_root_dir", "final_videos_dir", "projects_dir", "thumbnails_dir", "fashion_projects_dir", "workflow_outputs_dir"):
+            if cfg_es.get(k_cfg):
+                extra_candidates.append(cfg_es[k_cfg])
     except Exception:
         pass
     for ed in extra_candidates:
@@ -1371,7 +1437,17 @@ def _resolve_allowed_media_path(fpath_str: str) -> tuple:
             pass
 
     p_in = Path(norm)
-    candidates = [p_in] if p_in.is_absolute() else [SKILL_DIR / p_in]
+    if p_in.is_absolute():
+        candidates = [p_in]
+    else:
+        candidates = []
+        try:
+            eff_out = Path(_sp.get_output_root_dir())
+            if eff_out.resolve() != SKILL_DIR.resolve():
+                candidates.append(eff_out / p_in)
+        except Exception:
+            pass
+        candidates.append(SKILL_DIR / p_in)
     saw_forbidden = False
     for cand in candidates:
         try:
@@ -1509,6 +1585,9 @@ class SkillWebHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "ok": True,
                 "final_videos_dir": str(FINAL_VIDEOS_DIR),
+                "output_root_dir": str(_sp.get_output_root_dir()),
+                "projects_dir": str(core.PROJECTS_DIR),
+                "thumbnails_dir": str(_sp.get_thumbnails_dir()),
                 "captcha_bridge": bridge_info,
                 "cliproxy_running": _is_port_open(8317),
                 "accounts": acc_info,
@@ -2419,8 +2498,20 @@ class SkillWebHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings/save":
+            old_out_root = str((_esm.load_engine_settings() or {}).get("output_root_dir") or "").strip()
             res = _esm.save_engine_settings(body)
-            self._send_json(res)
+            if isinstance(res, dict) and res.get("ok"):
+                new_out_root = str((res.get("settings") or {}).get("output_root_dir") or "").strip()
+                if new_out_root != old_out_root:
+                    try:
+                        _sp.refresh_loaded_module_paths()
+                    except Exception:
+                        pass
+                    try:
+                        sync_web_ui(force=True)
+                    except Exception:
+                        pass
+            self._send_json(res, 200 if (isinstance(res, dict) and res.get("ok")) else 400)
             return
 
         if path == "/api/fashion_motion/analyze_and_create":
@@ -3414,13 +3505,32 @@ class SkillWebHandler(BaseHTTPRequestHandler):
             dry_run = bool(body.get("dry_run", False))
             default_final_dir = Path(FINAL_VIDEOS_DIR)
             default_final_dir.mkdir(parents=True, exist_ok=True)
-            if not target or target == "final_videos":
-                p = default_final_dir
+            special_map = {
+                "": default_final_dir,
+                "final_videos": default_final_dir,
+                "thumbnails": Path(_sp.get_thumbnails_dir()),
+                "projects": Path(core.PROJECTS_DIR),
+                "flow_final_pipeline/projects": Path(core.PROJECTS_DIR),
+                "flow_final_pipeline\\projects": Path(core.PROJECTS_DIR),
+                "fashion_motion_projects": Path(FASHION_PROJECTS_DIR),
+                "output_root": Path(_sp.get_output_root_dir()),
+                "workflow_outputs": Path(_sp.get_workflow_outputs_dir()),
+            }
+            norm_key = target.replace("\\", "/").strip("/")
+            if target in special_map or norm_key in special_map:
+                p = special_map.get(target, special_map.get(norm_key))
+                try:
+                    p.mkdir(parents=True, exist_ok=True)
+                except Exception:
+                    pass
             else:
                 norm_target = os.path.normpath(target)
                 cand = Path(norm_target)
                 if not cand.is_absolute():
-                    cand = (SKILL_DIR / norm_target).resolve()
+                    eff_out = Path(_sp.get_output_root_dir())
+                    cand_out = (eff_out / norm_target).resolve()
+                    cand_skill = (SKILL_DIR / norm_target).resolve()
+                    cand = cand_out if (cand_out.exists() or cand_out.parent.exists()) and not cand_skill.exists() else cand_skill
                 if "thumbnails" in norm_target.lower() and not cand.exists() and not cand.suffix:
                     cand.mkdir(parents=True, exist_ok=True)
                 if cand.exists():
@@ -3445,7 +3555,9 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                 return
             p = Path(os.path.normpath(target))
             if not p.is_absolute():
-                p = (SKILL_DIR / p).resolve()
+                p_out = (Path(_sp.get_output_root_dir()) / p).resolve()
+                p_skill = (SKILL_DIR / p).resolve()
+                p = p_out if (p_out.exists() or not p_skill.exists()) else p_skill
             if not p.exists():
                 self._send_json({"ok": False, "error": f"File không tồn tại: {p}"}, 404)
                 return
@@ -3462,9 +3574,12 @@ class SkillWebHandler(BaseHTTPRequestHandler):
 
         if path == "/api/pick-folder":
             initial_dir = (body.get("initial_dir") or "").strip()
-            init_path = Path(initial_dir) if initial_dir else SKILL_DIR
-            if not init_path.is_Absolute() if hasattr(init_path, "is_Absolute") else not init_path.is_absolute():
-                init_path = (SKILL_DIR / init_path).resolve()
+            init_path = Path(initial_dir) if initial_dir else Path(_sp.get_output_root_dir())
+            if not init_path.is_absolute():
+                p_out = (Path(_sp.get_output_root_dir()) / init_path).resolve()
+                init_path = p_out if p_out.is_dir() else (SKILL_DIR / init_path).resolve()
+            while not init_path.is_dir() and init_path.parent != init_path:
+                init_path = init_path.parent
             if not init_path.is_dir():
                 init_path = SKILL_DIR
             tmp_out = SKILL_DIR / "data" / f"_picked_folder_{int(time.time()*1000)}.txt"

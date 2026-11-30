@@ -21,6 +21,8 @@ session_metadata/
 browser_settings/
 locks/
 data/google_flow_grok/
+data/google_vids_sessions.json
+data/*_sessions.json
 data/captcha-bridge.secret
 data/mcp_state.json
 data/mcp_license.json
@@ -70,6 +72,8 @@ flow_final_pipeline/pending_batch_pids.json
 # Local runtime fashion custom library, QA leftover images & scratch scripts
 data/fashion_templates_cache/custom_fashion_library.json
 prepare_fvt009_*.py
+revise_pending_hooks.py
+Template/*/video mẫu/
 ảnh mẫu thumbnail/Tron_Bo_7_Anh_2K/Char_*
 ảnh mẫu thumbnail/Tron_Bo_7_Anh_2K/Outfit_*
 ảnh mẫu thumbnail/Tron_Bo_7_Anh_2K/_raw_*

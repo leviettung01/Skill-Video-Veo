@@ -57,7 +57,11 @@ WS_DIR = os.path.abspath(os.path.join(PIPELINE_DIR, ".."))
 for _p_dir in (SCRIPTS_DIR, WS_DIR):
     if _p_dir not in sys.path:
         sys.path.insert(0, _p_dir)
-PROJECTS_DIR = os.path.join(WS_DIR, "projects")
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
+PROJECTS_DIR = _sp.get_projects_dir() if _sp is not None else os.path.join(WS_DIR, "projects")
 
 _FASHION_ASSET_CACHE_LOCK = threading.RLock()
 _FASHION_STOP_LOCK = threading.Lock()
@@ -77,8 +81,8 @@ def is_fashion_project_stopped(project_id_slug: str) -> bool:
         return False
     with _FASHION_STOP_LOCK:
         return slug in _FASHION_STOP_FLAGS
-FINAL_VIDEOS_DIR = os.path.join(WS_DIR, "final_videos")
-FASHION_STUDIO_DIR = os.path.join(WS_DIR, "fashion_motion_projects")
+FINAL_VIDEOS_DIR = _sp.get_final_videos_dir() if _sp is not None else os.path.join(WS_DIR, "final_videos")
+FASHION_STUDIO_DIR = _sp.get_fashion_projects_dir() if _sp is not None else os.path.join(WS_DIR, "fashion_motion_projects")
 DEMO_ASSETS_DIR = os.path.join(WS_DIR, "ảnh mẫu thumbnail", "Tron_Bo_7_Anh_2K")
 
 os.makedirs(FASHION_STUDIO_DIR, exist_ok=True)

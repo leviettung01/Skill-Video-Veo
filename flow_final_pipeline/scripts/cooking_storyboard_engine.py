@@ -32,6 +32,29 @@ for _p in (str(ROOT), str(SCRIPTS_DIR)):
         sys.path.insert(0, _p)
 
 _LAUNCH_LOCK = threading.Lock()
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
+PROJECTS_DIR = Path(_sp.get_projects_dir()) if _sp is not None else (ROOT / 'projects')
+FINAL_VIDEOS_DIR = Path(_sp.get_final_videos_dir()) if _sp is not None else (ROOT / 'final_videos')
+_DEFAULT_ROOT = ROOT
+_DEFAULT_PROJECTS_DIR = PROJECTS_DIR
+_DEFAULT_FINAL_VIDEOS_DIR = FINAL_VIDEOS_DIR
+
+
+def _effective_projects_dir() -> Path:
+    if Path(ROOT) != Path(_DEFAULT_ROOT):
+        return Path(ROOT) / 'projects'
+    return Path(PROJECTS_DIR)
+
+
+def _effective_final_videos_dir() -> Path:
+    if Path(ROOT) != Path(_DEFAULT_ROOT):
+        return Path(ROOT) / 'final_videos'
+    return Path(FINAL_VIDEOS_DIR)
+
+
 DEFAULT_FLOW_PROJECT_UUID = os.environ.get("FLOW_DEFAULT_PROJECT_ID", "").strip()
 DEFAULT_VOICE_ID = '29f2a669-6ea7-4486-939e-5cef9db7f211'
 
@@ -39,7 +62,7 @@ DEFAULT_VOICE_ID = '29f2a669-6ea7-4486-939e-5cef9db7f211'
 def project_folder(project_id):
     if not project_id or Path(project_id).name != project_id or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in project_id):
         raise ValueError('Invalid project ID')
-    return ROOT / 'projects' / project_id
+    return _effective_projects_dir() / project_id
 
 
 CONTINUITY = (
@@ -718,7 +741,7 @@ def get_status(project_id):
 
 
 def list_recent_cooking_projects(limit=20):
-    projects_dir = ROOT / 'projects'
+    projects_dir = _effective_projects_dir()
     if not projects_dir.is_dir():
         return []
     found = []
@@ -1034,7 +1057,7 @@ def build_cooking_final_video(project_id, folder, manifest, save_cb=None):
     else:
         filters.append(f"{concat_inputs}concat=n={len(clips)}:v=1:a=1[v][a]")
 
-    final = ROOT / 'final_videos' / f'{project_id}_final.mp4'
+    final = _effective_final_videos_dir() / f'{project_id}_final.mp4'
     final.parent.mkdir(parents=True, exist_ok=True)
     temporary_final = folder / 'cooking_final_encoding.mp4'
 

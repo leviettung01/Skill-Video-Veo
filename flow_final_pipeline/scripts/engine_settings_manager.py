@@ -25,17 +25,22 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 PIPELINE_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, ".."))
 WS_DIR = os.path.abspath(os.path.join(PIPELINE_DIR, ".."))
-PROJECTS_DIR = os.path.join(WS_DIR, "projects")
-FINAL_VIDEOS_DIR = os.path.join(WS_DIR, "final_videos")
-THUMBS_ROOT_DIR = os.path.join(WS_DIR, "thumbnails")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
+
+PROJECTS_DIR = _sp.get_projects_dir() if _sp is not None else os.path.join(WS_DIR, "projects")
+FINAL_VIDEOS_DIR = _sp.get_final_videos_dir() if _sp is not None else os.path.join(WS_DIR, "final_videos")
+THUMBS_ROOT_DIR = _sp.get_thumbnails_dir() if _sp is not None else os.path.join(WS_DIR, "thumbnails")
+FASHION_STUDIO_PROJECTS_DIR = _sp.get_fashion_projects_dir() if _sp is not None else os.path.join(WS_DIR, "fashion_motion_projects")
 CHARS_DIR = os.path.join(PIPELINE_DIR, "characters")
 ENGINE_SETTINGS_JSON = os.path.join(PIPELINE_DIR, "engine_settings.json")
 
 os.makedirs(THUMBS_ROOT_DIR, exist_ok=True)
 os.makedirs(FINAL_VIDEOS_DIR, exist_ok=True)
-
-if SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, SCRIPTS_DIR)
 
 from thumbnail_template_engine import (
     THUMBNAIL_TEMPLATES,
@@ -65,6 +70,8 @@ from subtitle_template_engine import (
 THUMBNAIL_PRESETS = THUMBNAIL_TEMPLATES
 
 DEFAULT_ENGINE_SETTINGS = {
+    # 0. Thư mục gốc lưu trữ dữ liệu Output (Video Final, Ảnh Ref/Thumbnail, Dự Án)
+    "output_root_dir": "",
     # 1. Đa luồng & Đa tài khoản Google Flow / Google Vids Web
     "video_provider": "google_flow",  # 'google_flow' (aisandbox-pa + Voice UUID) | 'google_vids' (docs.google.com/videos Omni 1080p • Zero reCAPTCHA)
     "google_vids_model": "omni",  # 'omni' (Model 12 • Lên tới 15s 1080p) | 'veo_3_1' (Model 9)
@@ -727,6 +734,19 @@ def load_engine_settings() -> dict:
     cfg["subtitle_categories"] = SUBTITLE_CATEGORIES
     cfg["subtitle_fonts"] = AVAILABLE_SUBTITLE_FONTS
     cfg["subtitle_animations"] = SUBTITLE_ANIMATION_STYLES
+    cfg["output_root_dir"] = str(cfg.get("output_root_dir") or "").strip()
+    if _sp is not None:
+        env_out = _sp.normalize_output_root(os.environ.get("SKILL_OUTPUT_ROOT_DIR", ""))
+        cfg.update(_sp.get_all_storage_paths(root_override=(env_out or cfg["output_root_dir"])))
+    else:
+        cfg["effective_output_root_dir"] = WS_DIR
+        cfg["final_videos_dir"] = FINAL_VIDEOS_DIR
+        cfg["projects_dir"] = PROJECTS_DIR
+        cfg["thumbnails_dir"] = THUMBS_ROOT_DIR
+        cfg["fashion_projects_dir"] = FASHION_STUDIO_PROJECTS_DIR
+        cfg["workflow_outputs_dir"] = os.path.join(WS_DIR, "WorkFlow", "workflow_outputs")
+        cfg["output_disk_free_gb"] = 0.0
+        cfg["output_disk_total_gb"] = 0.0
     return cfg
 
 
@@ -826,7 +846,23 @@ def save_engine_settings(new_settings: dict) -> dict:
 
     to_save["subtitle_settings"] = resolve_subtitle_settings(to_save.get("subtitle_settings"))
 
+    raw_out_root = str(to_save.get("output_root_dir") or "").strip()
+    if _sp is not None:
+        ok_out, norm_out, err_out = _sp.validate_output_root_dir(raw_out_root)
+        if not ok_out:
+            return {"ok": False, "error": err_out}
+        to_save["output_root_dir"] = norm_out
+    else:
+        to_save["output_root_dir"] = raw_out_root
+
     _esm_atomic_write_json(ENGINE_SETTINGS_JSON, to_save)
+
+    if _sp is not None and os.path.normcase(os.path.abspath(ENGINE_SETTINGS_JSON)) == os.path.normcase(os.path.abspath(_sp.ENGINE_SETTINGS_JSON)):
+        try:
+            _sp.ensure_output_dirs(to_save.get("output_root_dir"))
+            _sp.refresh_loaded_module_paths()
+        except Exception:
+            pass
 
     return {"ok": True, "settings": load_engine_settings()}
 
@@ -998,7 +1034,7 @@ def is_os_pid_running(pid_os: int) -> bool:
             return False
 
 
-FASHION_STUDIO_PROJECTS_DIR = os.path.join(PIPELINE_DIR, "fashion_motion_projects")
+# FASHION_STUDIO_PROJECTS_DIR is initialized via storage_paths at module top
 
 
 def _get_fashion_project_live_progress(pid: str, fjson_path: str) -> dict:
@@ -2921,7 +2957,7 @@ def _render_thumbnails_via_google_flow_batch(items: list) -> dict:
                 account_name=acc_name,
                 google_profile_name=prof_name,
                 local_path=out_thumb_proj,
-                max_retries=2,
+                max_retries=(0 if meta.get("strict_profile_only") else 2),
                 prefer_bearer_request=False,
                 flow_request_only=True,
                 require_all_reference_uploads=bool(ref_imgs),
@@ -3161,13 +3197,18 @@ def generate_thumbnail_for_variant(
         else:
             batch_res = _render_thumbnails_via_google_flow_batch([{"meta": meta, "out_thumb_proj": out_thumb_proj}])
             ok_fl, eng_fl, err_fl = batch_res.get(vkey, (False, "", ""))
-            if (not ok_fl or not os.path.isfile(out_thumb_proj) or os.path.getsize(out_thumb_proj) <= 5000) and not is_single_prof:
+            if (not ok_fl or not os.path.isfile(out_thumb_proj) or os.path.getsize(out_thumb_proj) <= 5000) and not is_single_prof and not meta.get("strict_profile_only"):
                 # Rotate to a healthy alternate account when rate-limited / captcha-throttled on preferred account
                 try:
                     import grok_video_tool as _gvt_th
                     _th_kind = _gvt_th.classify_flow_error(str(err_fl or ""))
                     if sel_prof and _th_kind in ("rate_limit", "captcha_score", "account_quota", "account_auth"):
-                        _gvt_th.mark_flow_account_cooldown(sel_prof, _th_kind, str(err_fl or ""))
+                        _gvt_th.mark_flow_account_cooldown(
+                            sel_prof,
+                            _th_kind,
+                            str(err_fl or ""),
+                            cooldown_sec=(20.0 if _th_kind == "rate_limit" else None),
+                        )
                         _cand_accs = sel_multi or [a.get("profile_name") for a in list_available_flow_accounts() if a.get("active", True)]
                         _alt_accs = [
                             str(p).strip() for p in _cand_accs

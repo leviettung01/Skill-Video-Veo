@@ -1043,6 +1043,83 @@ def filter_essential_cookies(cookie_str: str) -> str:
     return '; '.join(filtered)
 
 
+def filter_flow_cookies(
+    cookie_list,
+    *,
+    allow_labs: bool = False,
+    essential_only: bool = False,
+) -> tuple:
+    """Filter and rank Playwright/export cookie dicts for ``https://flow.google.com/``.
+
+    Drops cross-domain / tracking cookies (e.g. ``.google.com.vn``, ``.youtube.com``,
+    ``accounts.google.com`` ``__Host-GAPS``/``LSID``, third-party analytics, ``*GRECAPTCHA*``)
+    that trigger ``CookieMismatch`` when concatenated into one ``Cookie:`` header.
+
+    Returns ``(cookie_hdr, kept_cookie_dicts)``.
+    """
+    if not isinstance(cookie_list, list):
+        return "", []
+
+    prio = {
+        "flow.google.com": 40,
+        ".flow.google.com": 30,
+        ".google.com": 20,
+        "google.com": 15,
+    }
+    if allow_labs:
+        prio["labs.google"] = 10
+        prio[".labs.google"] = 5
+
+    now = time.time()
+    chosen = {}
+    for item in cookie_list:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "") or "").strip()
+        value = str(item.get("value", "") or "")
+        if not name or not value or "GRECAPTCHA" in name.upper():
+            continue
+        try:
+            expires = float(item.get("expires", -1) or -1)
+        except Exception:
+            expires = -1
+        if expires > 0 and expires <= now:
+            continue
+
+        dom = str(item.get("domain", "") or "").strip().lower()
+        if not dom and item.get("url"):
+            try:
+                dom = str(urllib.parse.urlparse(str(item["url"])).hostname or "").strip().lower()
+            except Exception:
+                dom = ""
+        if not dom:
+            if name.startswith("__Host-") or name == "LSID":
+                continue
+            dom = ".google.com"
+
+        rank = prio.get(dom, 0)
+        if rank == 0:
+            continue
+        if name.startswith("__Host-") and dom not in ("flow.google.com", "labs.google"):
+            continue
+        if essential_only and not (
+            name in _ESSENTIAL_COOKIE_NAMES
+            or name.startswith("__Secure-")
+            or name.startswith("__Host-")
+        ):
+            continue
+
+        prev = chosen.get(name)
+        if prev is None or rank >= prev[0]:
+            kept = dict(item)
+            kept.setdefault("domain", dom)
+            chosen[name] = (rank, kept)
+
+    kept_list = [entry[1] for entry in chosen.values()]
+    hdr = "; ".join(f"{name}={entry[1].get('value', '')}" for name, entry in chosen.items())
+    return hdr, kept_list
+
+
 def _load_flow_cookie_header(
     profile_name: str,
     auth_root: Optional[Path] = None,
@@ -1066,56 +1143,8 @@ def _load_flow_cookie_header(
         cookies = data.get("cookies", []) if isinstance(data, dict) else []
         if not isinstance(cookies, list):
             return ""
-
-        now = time.time()
-        selected = {}
-        # Prefer labs/google auth cookies.  Duplicate names from .google.com.vn
-        # are ignored once the .google.com value is present.
-        domain_rank = {
-            "labs.google": 0,
-            ".labs.google": 0,
-            "flow.google.com": 0,
-            ".flow.google.com": 0,
-            ".google.com": 1,
-            "google.com": 1,
-            "accounts.google.com": 1,
-            ".google.com.vn": 2,
-            "google.com.vn": 2,
-        }
-        for item in cookies:
-            if not isinstance(item, dict):
-                continue
-            name = str(item.get("name", "") or "").strip()
-            value = str(item.get("value", "") or "")
-            domain = str(item.get("domain", "") or "").strip().lower()
-            if not name or not value:
-                continue
-            host = domain.lstrip(".")
-            if not (
-                host == "labs.google"
-                or host == "flow.google.com"
-                or host == "accounts.google.com"
-                or host == "google.com"
-                or host == "google.com.vn"
-            ):
-                continue
-            try:
-                expires = float(item.get("expires", -1) or -1)
-            except Exception:
-                expires = -1
-            if expires > 0 and expires <= now:
-                continue
-            if not (
-                name in _ESSENTIAL_COOKIE_NAMES
-                or name.startswith("__Secure-")
-                or name.startswith("__Host-")
-            ):
-                continue
-            rank = domain_rank.get(domain, 9)
-            previous = selected.get(name)
-            if previous is None or rank < previous[0]:
-                selected[name] = (rank, value)
-        return "; ".join(f"{name}={item[1]}" for name, item in selected.items())
+        hdr, _ = filter_flow_cookies(cookies, allow_labs=True, essential_only=True)
+        return hdr
     except Exception:
         return ""
 
@@ -2075,9 +2104,17 @@ def _auth_root_value(auth_root: Optional[Path] = None) -> Path:
     return Path(auth_root).resolve() if auth_root else GROK_AUTH_ROOT
 
 
+try:
+    _sp_dir = str(APP_DIR / "flow_final_pipeline" / "scripts")
+    if _sp_dir not in sys.path:
+        sys.path.insert(0, _sp_dir)
+    import storage_paths as _sp_gvt
+except Exception:
+    _sp_gvt = None
+
 HISTORY_FILE  = APP_DIR / "history.json"
-OUTPUT_DIR    = APP_DIR / "output_videos"
-THUMB_DIR     = APP_DIR / "thumbnails"
+OUTPUT_DIR    = Path(_sp_gvt.get_grok_output_videos_dir()) if _sp_gvt is not None else (APP_DIR / "output_videos")
+THUMB_DIR     = Path(_sp_gvt.get_thumbnails_dir()) if _sp_gvt is not None else (APP_DIR / "thumbnails")
 # Public browser API key used by the Flow web client for media metadata GETs.
 # OAuth/cookies still provide the user authentication; this query key selects
 # the same Google endpoint contract used by Flow itself.
@@ -6838,6 +6875,14 @@ def fetch_flow_wiz_http(
         }
 
     res = _probe(eff_cookie)
+    if not res.get("at") and profile_name:
+        try:
+            disk_ck = _load_flow_cookie_header(profile_name)
+            if disk_ck and disk_ck != eff_cookie:
+                eff_cookie = disk_ck
+                res = _probe(eff_cookie)
+        except Exception:
+            pass
     if not res.get("at") and auto_refresh and profile_name:
         try:
             ok_rf, new_tok, new_pid, err_rf = _refresh_google_profile(profile_name, True)
@@ -6916,7 +6961,7 @@ class ExtensionHttpFlowPage:
         self.wiz.update(refetched)
         if refetched.get("cookie_hdr"):
             self.cookie_hdr = refetched["cookie_hdr"]
-        if refetched.get("saw_login_redirect"):
+        if refetched.get("saw_login_redirect") and not refetched.get("at"):
             self.url = "https://accounts.google.com/v3/signin"
         elif refetched.get("saw_404"):
             self.url = "https://flow.google.com/404"
@@ -7103,12 +7148,13 @@ class _ExtBrowserContext:
     def add_cookies(self, cookie_list) -> None:
         if not isinstance(cookie_list, list):
             return
-        by_name = {c["name"]: dict(c) for c in self._cookie_list if c.get("name")}
-        for c in cookie_list:
-            if isinstance(c, dict) and c.get("name") and "GRECAPTCHA" not in str(c.get("name", "")).upper():
-                by_name[str(c["name"])] = dict(c)
-        self._cookie_list = list(by_name.values())
-        self._cookie_hdr = "; ".join(f"{k}={v.get('value', '')}" for k, v in by_name.items())
+        hdr, kept_list = filter_flow_cookies(
+            list(self._cookie_list) + list(cookie_list),
+            allow_labs=False,
+            essential_only=False,
+        )
+        self._cookie_list = kept_list
+        self._cookie_hdr = hdr
         for pg in self.pages:
             pg.cookie_hdr = self._cookie_hdr
 
@@ -8352,8 +8398,9 @@ async def run_veo_flow(job: VideoJob, bearer_token: str, project_id: str, captch
                 if err_str:
                     job.error = describe_flow_error_vi(err_str)
                 if err_kind in ("account_quota", "account_auth", "rate_limit", "captcha_score", "transient"):
+                    _cd_ov = 20.0 if (err_kind == "rate_limit" and str(getattr(job, "id", "") or "").startswith("thumb_")) else None
                     for _ak in acct_keys:
-                        mark_flow_account_cooldown(_ak, err_kind, err_str)
+                        mark_flow_account_cooldown(_ak, err_kind, err_str, cooldown_sec=_cd_ov)
         if getattr(job, "error", None):
             job.error = describe_flow_error_vi(str(job.error))
         return False

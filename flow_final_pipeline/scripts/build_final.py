@@ -121,17 +121,69 @@ def main():
     spec = json.load(open(spec_path, encoding="utf-8"))
     n_scenes = len(spec["scenes"])
     assert n_scenes >= 2, "need at least 2 scenes"
-    ov = [im for im in (spec.get("overlays") or []) if os.path.exists(os.path.join(base, im))]
-    if not ov:
-        p_img_dir = os.path.join(base, "product_images")
-        if os.path.isdir(p_img_dir):
-            for fn in sorted(os.listdir(p_img_dir)):
-                if fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
-                    ov.append(os.path.join("product_images", fn))
-        if not ov and os.path.exists(os.path.join(base, "v1-refimg.jpg")):
-            ov.append("v1-refimg.jpg")
-    ov = ov[:5]
-    assert len(ov) >= 1, "need at least 1 overlay image"
+
+    # 0. Hậu kỳ phân tích lại giọng nói: cắt khoảng lặng & lọc từ lặp để nói xuyên suốt như 1 video liền mạch
+    if spec.get("postprocess_speech_continuity"):
+        try:
+            from speech_continuity_postproc import postprocess_project_scenes_for_continuity
+            max_pause_cfg = float(spec.get("max_internal_pause_sec", 0.36))
+            pp_rep = postprocess_project_scenes_for_continuity(
+                base_dir=base,
+                spec=spec,
+                max_internal_pause_sec=max_pause_cfg,
+            )
+            print(
+                f"SPEECH_CONTINUITY_OK: {pp_rep.get('total_orig_sec')}s -> {pp_rep.get('total_trimmed_sec')}s",
+                flush=True,
+            )
+        except Exception as pp_err:
+            print(f"[WARN] speech_continuity_postproc skipped: {pp_err}", flush=True)
+
+    overlay_layout = str(spec.get("overlay_layout") or "top_left").strip().lower()
+    ov = []
+    if overlay_layout != "none":
+        ov = [im for im in (spec.get("overlays") or []) if os.path.exists(os.path.join(base, im))]
+        if not ov:
+            p_img_dir = os.path.join(base, "product_images")
+            if os.path.isdir(p_img_dir):
+                for fn in sorted(os.listdir(p_img_dir)):
+                    if fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+                        ov.append(os.path.join("product_images", fn))
+            if not ov and os.path.exists(os.path.join(base, "v1-refimg.jpg")):
+                ov.append("v1-refimg.jpg")
+        ov = ov[:5]
+        if overlay_layout == "top_left":
+            assert len(ov) >= 1, "need at least 1 overlay image"
+
+    # Kiểm tra & tự tạo ảnh Card Rep Comment TikTok (nếu kịch bản bật `comment_card`)
+    cmt_card_rel = ""
+    cmt_start_s = 0.0
+    cmt_end_s = 4.8
+    cmt_pos_y = 880
+    cc_cfg = spec.get("comment_card")
+    if isinstance(cc_cfg, dict) and cc_cfg.get("enabled", False):
+        cmt_card_rel = str(cc_cfg.get("card_file") or "_tokcomment_card.png").strip()
+        cmt_card_abs = os.path.join(base, cmt_card_rel)
+        if not os.path.isfile(cmt_card_abs):
+            try:
+                from tiktok_comment_card import render_tiktok_comment_card
+                render_tiktok_comment_card(
+                    comment_text=str(cc_cfg.get("comment_text") or ""),
+                    out_png_path=cmt_card_abs,
+                    username=str(cc_cfg.get("username") or ""),
+                    avatar_path=str(cc_cfg.get("avatar_path") or ""),
+                    style=str(cc_cfg.get("style") or "tiktok_reply_white"),
+                    header_lang=str(cc_cfg.get("header_lang") or "vi"),
+                    seed=cc_cfg.get("seed"),
+                )
+            except Exception as cc_err:
+                print(f"[WARN] Could not render tiktok_comment_card: {cc_err}", flush=True)
+        if os.path.isfile(cmt_card_abs):
+            cmt_start_s = float(cc_cfg.get("start_sec", 0.0))
+            cmt_end_s = float(cc_cfg.get("end_sec", 4.8))
+            cmt_pos_y = int(cc_cfg.get("pos_y", 880))
+        else:
+            cmt_card_rel = ""
 
     scene_durations = [
         probe_clip_duration(os.path.join(base, sc["file"]), default_dur=float(spec.get("scene_duration_sec", 10.0)))
@@ -164,6 +216,10 @@ def main():
             pass
     if isinstance(spec.get("subtitle_settings"), dict):
         sub_settings.update(spec["subtitle_settings"])
+    if spec.get("skip_thumbnail"):
+        auto_gen_thumb = False
+        auto_inject_01s = False
+        inject_existing_thumb_only = False
 
     out_rel = os.path.basename(spec["output"])
     tmp_out_rel = "_tmp_build_" + out_rel
@@ -179,15 +235,57 @@ def main():
             pass
     build_ass(spec, ass, scene_durations, subtitle_settings=sub_settings)
 
-    ov_window = min(20.0, max(total_dur - scene_durations[0], total_dur * 0.66))
-    ov_start = max(0.0, total_dur - ov_window)
+    # Nếu có dòng khuyến cáo chuẩn Policy ngành Sức khoẻ / TPCN thì chèn tĩnh ở đáy màn hình
+    disclaimer_txt = str(spec.get("health_disclaimer_text") or "").strip()
+    if disclaimer_txt and os.path.isfile(ass):
+        try:
+            with open(ass, "r", encoding="utf-8") as f_ass:
+                ass_content = f_ass.read()
+            disc_style = (
+                "Style: HealthDisc,Arial,26,&H00F2F2F2,&H00F2F2F2,&H64000000,"
+                "&HA8141820,0,0,0,0,100,100,0,0,3,1.5,0,2,40,40,48,1\n"
+            )
+            ass_content = ass_content.replace("[Events]\n", disc_style + "\n[Events]\n", 1)
+            disc_clean = disclaimer_txt.replace("\n", "\\N")
+            ass_content += f"Dialogue: 1,0:00:00.00,{ts(total_dur)},HealthDisc,,0,0,0,,{disc_clean}\n"
+            with open(ass, "w", encoding="utf-8") as f_ass:
+                f_ass.write(ass_content)
+        except Exception:
+            pass
+
     n_ov = len(ov)
-    step = ov_window / float(n_ov)
     marks = []
-    for idx_ov in range(n_ov):
-        t_a = round(ov_start + idx_ov * step, 2)
-        t_b = round(total_dur if idx_ov == n_ov - 1 else (ov_start + (idx_ov + 1) * step), 2)
-        marks.append((t_a, t_b))
+    if n_ov > 0:
+        if overlay_layout == "health_center_showcase" and len(scene_durations) >= 3:
+            # Chuẩn video mẫu Sức khoẻ/TPCN: Hiển thị khung ảnh chi tiết thành phần/cách dùng ở giữa-dưới màn hình
+            # trong nửa sau Cảnh 2 và toàn bộ Cảnh 3 (giữ trọn phần đầu Cảnh 1 đọc CMT và Cảnh cuối chốt đơn nhìn trực diện)
+            ov_start = round(scene_durations[0] + scene_durations[1] * 0.35, 2)
+            ov_end = round(sum(scene_durations[:-1]), 2)
+            if ov_end <= ov_start + 3.0:
+                ov_start = round(scene_durations[0], 2)
+                ov_end = round(total_dur * 0.82, 2)
+            ov_window = max(3.0, ov_end - ov_start)
+            step = ov_window / float(n_ov)
+            for idx_ov in range(n_ov):
+                t_a = round(ov_start + idx_ov * step, 2)
+                t_b = round(ov_end if idx_ov == n_ov - 1 else (ov_start + (idx_ov + 1) * step), 2)
+                marks.append((t_a, t_b))
+        elif overlay_layout == "top_left_compact":
+            ov_start = round(scene_durations[0], 2) if len(scene_durations) >= 2 else 0.0
+            ov_window = max(3.0, total_dur - ov_start)
+            step = ov_window / float(n_ov)
+            for idx_ov in range(n_ov):
+                t_a = round(ov_start + idx_ov * step, 2)
+                t_b = round(total_dur if idx_ov == n_ov - 1 else (ov_start + (idx_ov + 1) * step), 2)
+                marks.append((t_a, t_b))
+        else:
+            ov_window = min(20.0, max(total_dur - scene_durations[0], total_dur * 0.66))
+            ov_start = max(0.0, total_dur - ov_window)
+            step = ov_window / float(n_ov)
+            for idx_ov in range(n_ov):
+                t_a = round(ov_start + idx_ov * step, 2)
+                t_b = round(total_dur if idx_ov == n_ov - 1 else (ov_start + (idx_ov + 1) * step), 2)
+                marks.append((t_a, t_b))
 
     norm_v = []
     norm_a = []
@@ -196,9 +294,14 @@ def main():
             f"[{idx}:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
             f"pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={TARGET_FPS},format=yuv420p[vn{idx}];"
         )
-        norm_a.append(
-            f"[{idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[an{idx}];"
-        )
+        if spec.get("postprocess_speech_continuity"):
+            norm_a.append(
+                f"[{idx}:a]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[an{idx}];"
+            )
+        else:
+            norm_a.append(
+                f"[{idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[an{idx}];"
+            )
 
     v_inputs = "".join(f"[vn{i}]" for i in range(n_scenes))
     a_inputs = "".join(f"[an{i}]" for i in range(n_scenes))
@@ -209,18 +312,36 @@ def main():
         + f"{v_inputs}concat=n={n_scenes}:v=1:a=0[vcat];"
         + f"{a_inputs}concat=n={n_scenes}:v=0:a=1[acat];"
     )
+    if overlay_layout == "health_center_showcase":
+        ov_box_sz = int(spec.get("overlay_box_size") or 800)
+        ov_xy = "(W-w)/2:835"
+    elif overlay_layout == "top_left_compact":
+        ov_box_sz = int(spec.get("overlay_box_size") or 320)
+        ov_xy = "28:28"
+    else:
+        ov_box_sz = int(spec.get("overlay_box_size") or 390)
+        ov_xy = "30:30"
     for j in range(n_ov):
         fc += (
-            f"[{n_scenes + j}:v]scale=390:390:force_original_aspect_ratio=decrease,"
-            f"pad=390:390:(ow-iw)/2:(oh-ih)/2:color=black@0.0,format=rgba[ov{j+1}];"
+            f"[{n_scenes + j}:v]scale={ov_box_sz}:{ov_box_sz}:force_original_aspect_ratio=decrease,"
+            f"pad={ov_box_sz}:{ov_box_sz}:(ow-iw)/2:(oh-ih)/2:color=black@0.0,format=rgba[ov{j+1}];"
         )
 
     prev = "vcat"
-    # 1. Chèn các ảnh Slide Sản Phẩm góc trên bên trái (20s cuối)
+    # 1. Chèn các ảnh Slide Sản Phẩm / Bảng Thành Phần
     for j, (a, b) in enumerate(marks, start=1):
         nxt = f"vov{j}"
-        fc += f"[{prev}][ov{j}]overlay=30:30:eof_action=repeat:enable='between(t,{a},{b})'[{nxt}];"
+        fc += f"[{prev}][ov{j}]overlay={ov_xy}:eof_action=repeat:enable='between(t,{a},{b})'[{nxt}];"
         prev = nxt
+
+    # 1B. Chèn Card Rep Comment TikTok ở phần mở đầu Cảnh 1 (nếu bật)
+    if cmt_card_rel:
+        cmt_input_idx = n_scenes + n_ov
+        fc += (
+            f"[{cmt_input_idx}:v]scale=940:-1,format=rgba[vcmt];"
+            f"[{prev}][vcmt]overlay=(W-w)/2:{cmt_pos_y}:eof_action=repeat:enable='between(t,{cmt_start_s:.2f},{cmt_end_s:.2f})'[vcmt_out];"
+        )
+        prev = "vcmt_out"
 
     # 2. Render Phụ đề chuyên nghiệp từ Kho Template Subtitle (`[vout]`)
     fc += f"[{prev}]ass='{ass_rel}'[vout]"
@@ -230,6 +351,8 @@ def main():
         cmd += ["-i", sc["file"]]
     for im in ov:
         cmd += ["-i", im]
+    if cmt_card_rel:
+        cmd += ["-i", cmt_card_rel]
     cmd += [
         "-filter_complex", fc,
         "-map", "[vout]", "-map", "[acat]",
@@ -259,6 +382,12 @@ def main():
     try:
         ws_root = os.path.dirname(os.path.dirname(base))
         final_videos_dir = os.path.join(ws_root, "final_videos")
+        try:
+            import storage_paths as _sp_bf
+            if os.path.normcase(os.path.abspath(os.path.dirname(base))) == os.path.normcase(os.path.abspath(_sp_bf.get_projects_dir())):
+                final_videos_dir = _sp_bf.get_final_videos_dir()
+        except Exception:
+            pass
         if os.path.basename(os.path.dirname(base)).lower() == "projects" or os.path.exists(final_videos_dir):
             os.makedirs(final_videos_dir, exist_ok=True)
             dst_central = os.path.join(final_videos_dir, out_rel)

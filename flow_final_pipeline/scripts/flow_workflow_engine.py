@@ -37,10 +37,16 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 PIPELINE_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, ".."))
 WS_DIR = os.path.abspath(os.path.join(PIPELINE_DIR, ".."))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
 WORKFLOW_ROOT_DIR = os.path.join(WS_DIR, "WorkFlow")
 SAVED_WORKFLOWS_DIR = os.path.join(WORKFLOW_ROOT_DIR, "saved_workflows")
-WORKFLOW_OUTPUTS_DIR = os.path.join(WORKFLOW_ROOT_DIR, "workflow_outputs")
-FINAL_VIDEOS_DIR = os.path.join(WS_DIR, "final_videos")
+WORKFLOW_OUTPUTS_DIR = _sp.get_workflow_outputs_dir() if _sp is not None else os.path.join(WORKFLOW_ROOT_DIR, "workflow_outputs")
+FINAL_VIDEOS_DIR = _sp.get_final_videos_dir() if _sp is not None else os.path.join(WS_DIR, "final_videos")
 DEMO_2K_DIR = os.path.join(WS_DIR, "ảnh mẫu thumbnail", "Tron_Bo_7_Anh_2K")
 CHARS_DIR = os.path.join(PIPELINE_DIR, "characters")
 

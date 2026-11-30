@@ -27,8 +27,14 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 WS_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, "..", ".."))
-PROJECTS_DIR = os.path.join(WS_DIR, "projects")
-FINAL_VIDEOS_DIR = os.path.join(WS_DIR, "final_videos")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
+PROJECTS_DIR = _sp.get_projects_dir() if _sp is not None else os.path.join(WS_DIR, "projects")
+FINAL_VIDEOS_DIR = _sp.get_final_videos_dir() if _sp is not None else os.path.join(WS_DIR, "final_videos")
 
 TIKTOK_CRAWLER_RUNTIME_DIR = os.path.join(WS_DIR, "data", "tiktok_crawler")
 TIKTOK_CRAWLER_DATA_DIR = os.path.join(TIKTOK_CRAWLER_RUNTIME_DIR, "data")

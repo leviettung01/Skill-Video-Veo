@@ -238,14 +238,38 @@ SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+_SCRIPTS_SWS = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_SWS not in sys.path:
+    sys.path.insert(0, _SCRIPTS_SWS)
 try:
     import engine_settings_manager as _esm
 except Exception:
     _esm = None
+try:
+    import storage_paths as _sp_sws
+except Exception:
+    _sp_sws = None
 
 WORKSPACE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PROJECTS_DIR = os.path.join(WORKSPACE, "projects")
-FINAL_VIDEOS_DIR = os.path.join(WORKSPACE, "final_videos")
+PROJECTS_DIR = _sp_sws.get_projects_dir() if _sp_sws is not None else os.path.join(WORKSPACE, "projects")
+FINAL_VIDEOS_DIR = _sp_sws.get_final_videos_dir() if _sp_sws is not None else os.path.join(WORKSPACE, "final_videos")
+THUMBS_ROOT_DIR = _sp_sws.get_thumbnails_dir() if _sp_sws is not None else os.path.join(WORKSPACE, "thumbnails")
+FASHION_STUDIO_DIR = _sp_sws.get_fashion_projects_dir() if _sp_sws is not None else os.path.join(WORKSPACE, "fashion_motion_projects")
+_DEFAULT_WORKSPACE = WORKSPACE
+_DEFAULT_THUMBS_ROOT_DIR = THUMBS_ROOT_DIR
+_DEFAULT_FASHION_STUDIO_DIR = FASHION_STUDIO_DIR
+
+
+def _effective_fashion_root() -> str:
+    if WORKSPACE != _DEFAULT_WORKSPACE:
+        return os.path.join(WORKSPACE, "fashion_motion_projects")
+    return FASHION_STUDIO_DIR
+
+
+def _effective_thumbs_root() -> str:
+    if WORKSPACE != _DEFAULT_WORKSPACE:
+        return os.path.join(WORKSPACE, "thumbnails")
+    return THUMBS_ROOT_DIR
 CHARS_DIR = os.path.join(WORKSPACE, "flow_final_pipeline", "characters")
 
 os.makedirs(FINAL_VIDEOS_DIR, exist_ok=True)
@@ -381,7 +405,7 @@ def delete_final_video(pid: str, vkey: str = "", final_video_path: str = "") -> 
                 pass
 
     cooking_mf = os.path.join(pdir, "cooking_manifest.json")
-    fashion_mf = os.path.join(WORKSPACE, "fashion_motion_projects", pid, "fashion_project.json")
+    fashion_mf = os.path.join(FASHION_STUDIO_DIR, pid, "fashion_project.json")
     if os.path.isfile(cooking_mf):
         try:
             mdata = json.load(open(cooking_mf, encoding="utf-8"))
@@ -427,7 +451,7 @@ def clean_product_rendered_cache(pid: str, also_delete_finals: bool = False) -> 
     để đưa sản phẩm về nguyên trạng như 1 sản phẩm mới (giữ nguyên thư mục product_images/).
     """
     pdir = os.path.join(PROJECTS_DIR, pid)
-    fashion_dir = os.path.join(WORKSPACE, "fashion_motion_projects", pid)
+    fashion_dir = os.path.join(FASHION_STUDIO_DIR, pid)
     if not os.path.isdir(pdir) and not os.path.isdir(fashion_dir):
         return {"ok": False, "error": f"Không tìm thấy thư mục sản phẩm: {pid}"}
 
@@ -463,7 +487,7 @@ def clean_product_rendered_cache(pid: str, also_delete_finals: bool = False) -> 
                     removed_bytes += sz
                 except OSError:
                     pass
-        for tdir in (os.path.join(pdir, "thumbnails"), os.path.join(WORKSPACE, "thumbnails")):
+        for tdir in (os.path.join(pdir, "thumbnails"), THUMBS_ROOT_DIR):
             if os.path.isdir(tdir):
                 for fp in glob.glob(os.path.join(tdir, f"{pid}_*_thumb.jpg")):
                     try:
@@ -536,7 +560,7 @@ def delete_unfinished_variant(
     if not pid or os.path.basename(pid) != pid or pid in (".", ".."):
         return {"ok": False, "error": "Mã dự án không hợp lệ."}
     pdir = os.path.join(PROJECTS_DIR, pid)
-    fashion_dir = os.path.join(WORKSPACE, "fashion_motion_projects", pid)
+    fashion_dir = os.path.join(FASHION_STUDIO_DIR, pid)
     if not os.path.isdir(pdir) and not os.path.isdir(fashion_dir):
         return {"ok": False, "error": f"Không tìm thấy dự án: {pid}"}
 
@@ -633,7 +657,7 @@ def delete_unfinished_variant(
                     removed_files.append(fp)
                 except OSError:
                     pass
-    for tdir in (os.path.join(pdir, "thumbnails"), os.path.join(WORKSPACE, "thumbnails"), FINAL_VIDEOS_DIR):
+    for tdir in (os.path.join(pdir, "thumbnails"), THUMBS_ROOT_DIR, FINAL_VIDEOS_DIR):
         if os.path.isdir(tdir):
             for k_it in keys_match:
                 for pat in (f"{pid}_{k_it}.mp4", f"{pid}_{k_it}_thumb*.jpg", f"{pid}-{k_it}-final-30s.mp4"):
@@ -1309,7 +1333,7 @@ def _sync_web_ui_locked(force: bool = True):
         ))
 
     # Đồng bộ thêm các dự án Video Thời Trang (fashion_motion_projects/*) đã có Video Final hoặc đang chạy vào Tổng Hợp (Studio Dự Án & Matrix)
-    fashion_root = os.path.join(WORKSPACE, "fashion_motion_projects")
+    fashion_root = _effective_fashion_root()
     if os.path.isdir(fashion_root):
         fashion_json_files = glob.glob(os.path.join(fashion_root, "*", "fashion_project.json"))
         fashion_json_files.sort(key=lambda p: os.path.getmtime(p), reverse=True)
@@ -1426,8 +1450,8 @@ def _sync_web_ui_locked(force: bool = True):
                     pass
 
             thumb_candidates_f = [
-                os.path.join(WORKSPACE, "thumbnails", f"{fpid}_nv1_v1_thumb.jpg"),
-                os.path.join(WORKSPACE, "thumbnails", f"{fpid}_v1_thumb.jpg"),
+                os.path.join(_effective_thumbs_root(), f"{fpid}_nv1_v1_thumb.jpg"),
+                os.path.join(_effective_thumbs_root(), f"{fpid}_v1_thumb.jpg"),
                 os.path.join(mirror_pdir, "thumbnails", f"{fpid}_nv1_v1_thumb.jpg"),
                 os.path.join(mirror_pdir, "thumbnails", f"{fpid}_v1_thumb.jpg"),
                 os.path.join(fdir, "thumbnails", f"{fpid}_nv1_v1_thumb.jpg"),

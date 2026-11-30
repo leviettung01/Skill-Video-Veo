@@ -1,0 +1,147 @@
+{
+  "code": "007",
+  "id": "suc_khoe_tpcn",
+  "folder_name": "Sức khoẻ_TPCN",
+  "name": "Sức Khoẻ & TPCN (Chuyên Gia Tư Vấn Xuyên Suốt • Rep CMT TikTok)",
+  "subtitle": "4 cảnh 10s nối mạch · Tích chọn Card Rep CMT TikTok · Hậu kỳ cắt khoảng lặng & lặp từ",
+  "badge": "NEW • CHUYÊN GIA SỨC KHOẺ",
+  "category": "Sức Khoẻ / Thực Phẩm Chức Năng / Đông Y",
+  "price_label": "349.000đ • Đã Kích Hoạt",
+  "tier_badge": "🩺 HEALTH EXPERT PRO",
+  "author": "Lê Việt Tùng - SkillAutoVeo",
+  "zalo": "0915967790",
+  "facebook": "https://www.facebook.com/tungbinh.38/",
+  "description": "Template chuyên biệt cho ngành Sức Khoẻ, Thực Phẩm Bảo Vệ Sức Khoẻ (TPCN), Trà Thảo Mộc Đông Y & Dược Mỹ Phẩm: Sử dụng nhân vật Nam Trung Niên giọng Miền Bắc trầm ấm uy tín (NV8), tuỳ chọn mở đầu bằng đọc Comment khách hàng kèm Card Rep CMT TikTok tự động (chuẩn tokcomment.com: tên + avatar ngẫu nhiên) hoặc Hook đánh thẳng nỗi đau triệu chứng. Kịch bản 4 phân cảnh nối câu xuyên suốt, chèn infographic thành phần giữa màn hình, không cần thumbnail, hậu kỳ AI tự phân tích lại giọng nói để cắt khoảng lặng và lọc lặp từ mượt như 1 video quay liền mạch.",
+  "default_videos_per_character": 1,
+  "preferred_character_keys": [
+    "nv8"
+  ],
+  "only_preferred_characters": true,
+  "scenes_per_video": 4,
+  "scene_duration_sec": 10,
+  "video_aspect": "9:16",
+  "image_resolution": "2K (1536x2752)",
+  "video_resolution": "1080p • 60 FPS",
+  "image_model": "Nano Banana 2.1 (BELUGA 2K)",
+  "video_model": "Omni 1.1 / 1.2 Flash (Ingredients + Custom Voice UUID + 1080p)",
+  "skip_thumbnail": true,
+  "enable_comment_hook": true,
+  "comment_card_style": "tiktok_reply_white",
+  "comment_header_lang": "vi",
+  "postprocess_speech_continuity": true,
+  "max_internal_pause_sec": 0.35,
+  "overlay_layout": "top_left_compact",
+  "overlay_box_size": 320,
+  "enable_health_disclaimer": true,
+  "health_disclaimer_text": "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+  "has_subtitles": true,
+  "tags": [
+    "Sức Khoẻ & TPCN",
+    "Card Rep CMT TikTok",
+    "Nam Trung Niên Giọng Bắc",
+    "Nói Xuyên Suốt Liền Mạch",
+    "Cắt Khoảng Lặng & Lặp Từ",
+    "Chuẩn Policy Sức Khoẻ"
+  ],
+  "highlights": [
+    "Tuỳ chọn Tích Bật/Tắt phần giả vờ đọc Comment khách hàng đầu video kèm bộ tạo Card Rep CMT TikTok tự động (tên + avatar ngẫu nhiên chuẩn tokcomment.com)",
+    "Kịch bản độc thoại 4 cảnh × 10s viết liền một mạch câu chữ, ngữ điệu cuối cảnh trước nối trực tiếp sang đầu cảnh sau không bị đứt quãng",
+    "Hậu kỳ Whisper word-timestamps + RMS 10ms tự động cắt khoảng lặng đầu/cuối/giữa câu và cắt bỏ từ bị đọc lặp hoặc đọc vòng lần 2",
+    "Nhân vật Nam Trung Niên Miền Bắc (NV8) cùng 4 bối cảnh Phòng Tư Vấn Thảo Dược, Quầy Dược Sĩ & Bàn Trà Đông Y chuẩn uy tín, không cần chèn Thumbnail"
+  ],
+  "workflow_steps": [
+    {
+      "step": 1,
+      "icon": "💊",
+      "title": "Bước 1: Phân Tích Sản Phẩm Sức Khoẻ & Lọc Ảnh Bảng Thành Phần",
+      "detail": "Trích xuất công dụng hỗ trợ, định lượng thảo dược/hoạt chất, liều dùng và lọc ảnh chai/hộp đơn sạch nét (loại bỏ ảnh có mặt người mẫu khác làm nhiễu AI)."
+    },
+    {
+      "step": 2,
+      "icon": "💬",
+      "title": "Bước 2: Sinh Kịch Bản Xuyên Suốt 4 Cảnh & Card Rep Comment TikTok",
+      "detail": "Tự động viết câu hỏi nỗi đau của khách hàng, render Card Rep CMT TikTok (avatar + username ngẫu nhiên) và chia kịch bản liền mạch 40-44 âm tiết/10s chuẩn Policy TPCN."
+    },
+    {
+      "step": 3,
+      "icon": "🖼️",
+      "title": "Bước 3: Tạo Ảnh Tham Chiếu 2K Chuyên Gia NV8 Cầm Sản Phẩm Đúng Tỉ Lệ",
+      "detail": "Ghép Character Sheet NV8 với lọ/hộp sản phẩm thật trên bàn tư vấn thảo dược/phòng dược sĩ chuẩn 2K, khóa góc máy và ánh sáng xuyên suốt cả 4 phân cảnh."
+    },
+    {
+      "step": 4,
+      "icon": "✂️",
+      "title": "Bước 4: Render Video Có Voice & Hậu Kỳ Cắt Khoảng Lặng + Lọc Lặp Từ",
+      "detail": "Render 4 cảnh 10s bằng giọng Nam Trung Niên Miền Bắc, chạy hậu kỳ phân tích lại voice để cắt khoảng lặng/lặp từ, gắn Card CMT + Bảng thành phần + Sub Karaoke 60 FPS."
+    }
+  ],
+  "scene_breakdown": [
+    {
+      "scene": 1,
+      "title": "Cảnh 1 (0–10s): ĐỌC COMMENT KHÁCH HÀNG / HOOK NỖI ĐAU & ĐỒNG CẢM TRIỆU CHỨNG",
+      "purpose": "[0.0-5.0s] Đọc nguyên văn CMT tâm sự nỗi đau của khách trên Card Rep CMT TikTok (hoặc vào thẳng triệu chứng) -> [5.0-10.0s] Phản hồi trực diện & chỉ ra nguyên nhân bên trong, mở câu nối sang Cảnh 2.",
+      "camera": "Medium close-up ngang ngực sau bàn tư vấn, mắt nhìn nhẹ vào CMT rồi ngẩng nhìn thẳng camera gật đầu đồng cảm."
+    },
+    {
+      "scene": 2,
+      "title": "Cảnh 2 (10–20s): NỐI MẠCH GIẢI PHÁP & ĐƯA RA SẢN PHẨM CHÍNH HÃNG",
+      "purpose": "[0.0-3.5s] Nối tiếp vế câu Cảnh 1 khuyên chăm sóc từ gốc -> [3.5-7.0s] Nâng sản phẩm giới thiệu tên & xuất xứ -> [7.0-10.0s] Nêu cơ chế hỗ trợ cốt lõi chuẩn Policy.",
+      "camera": "Giữ nguyên khung hình & ánh sáng Cảnh 1, nâng nhẹ lọ/hộp sản phẩm ngang ngực chỉ vào nhãn, nửa sau bắt đầu hiện ảnh công dụng bên dưới."
+    },
+    {
+      "scene": 3,
+      "title": "Cảnh 3 (20–30s): PHÂN TÍCH BẢNG THÀNH PHẦN VÀNG & ĐỘ LÀNH TÍNH",
+      "purpose": "[0.0-3.5s] Điểm mặt các chiết xuất thảo mộc/hoạt chất quý -> [3.5-7.0s] Nêu hàm lượng định lượng rõ ràng trên mỗi khẩu phần -> [7.0-10.0s] Nhấn mạnh sự lành tính, dễ hấp thu.",
+      "camera": "Nhân vật nói đĩnh đạc phía trên kết hợp khung Infographic Bảng thành phần chi tiết hiển thị sắc nét ở trung tâm-dưới màn hình."
+    },
+    {
+      "scene": 4,
+      "title": "Cảnh 4 (30–40s): HƯỚNG DẪN SỬ DỤNG HÀNG NGÀY, QUY CÁCH & CHỐT GIỎ HÀNG",
+      "purpose": "[0.0-3.5s] Hướng dẫn liều dùng cụ thể mỗi ngày -> [3.5-7.0s] Nêu tổng số viên/gói dùng trọn tháng tiết kiệm -> [7.0-10.0s] Báo ưu đãi & mời bấm giỏ hàng góc trái.",
+      "camera": "Trở về toàn khung chuyên gia cầm sản phẩm giơ 2 ngón tay hướng dẫn liều dùng và chỉ nhẹ xuống góc trái màn hình."
+    }
+  ],
+  "background_presets": [
+    {
+      "id": "ke_thao_duoc_dong_y",
+      "style": "Phòng Tư Vấn Kệ Thảo Dược & TPCN Đông - Tây Y",
+      "demo_image": "01_bg_ke_thao_duoc_dong_y.jpg",
+      "outfit_en": "wearing a crisp neat light sky-blue short-sleeve collared button-down shirt and a classic silver wristwatch",
+      "setting_en": "seated comfortably behind a clean natural oak consultation table in a bright, warm Vietnamese herbal and health supplement consultation room, with tall wooden shelves behind him neatly organized with colorful herbal tea boxes, traditional wellness supplement boxes, and red-and-gold health gift boxes softly in focus"
+    },
+    {
+      "id": "phong_tra_duoc_lieu",
+      "style": "Phòng Dược Liệu Hũ Thủy Tinh Thảo Mộc Truyền Thống",
+      "demo_image": "02_bg_phong_tra_duoc_lieu.jpg",
+      "outfit_en": "wearing a crisp neat light sky-blue short-sleeve collared button-down shirt and a classic silver wristwatch",
+      "setting_en": "seated behind a wooden consultation table with a tidy dark-grey felt table mat in a traditional Vietnamese Oriental herbal wellness studio, with wooden shelves behind him holding clear glass apothecary jars filled with dried ginseng, turmeric slices, lotus seeds, and medicinal herbs beside a soft mint-blue curtain"
+    },
+    {
+      "id": "quay_duoc_si_hien_dai",
+      "style": "Phòng Tư Vấn Sức Khỏe & Tủ Kính Dược Phẩm Hiện Đại",
+      "demo_image": "03_bg_quay_duoc_si_hien_dai.jpg",
+      "outfit_en": "wearing a crisp light-blue collared shirt under a clean open white pharmacist consultation coat",
+      "setting_en": "seated behind a clean light-wood consultation desk in a bright modern Vietnamese pharmacy and nutritionist office, with illuminated white glass-door supplement display cabinets and a minimalist botanical ink scroll softly visible in the background"
+    },
+    {
+      "id": "ban_tra_go_chuyen_gia",
+      "style": "Góc Bàn Trà Gỗ Chuyên Gia Sức Khỏe Ấm Cúng",
+      "demo_image": "04_bg_ban_tra_go_chuyen_gia.jpg",
+      "outfit_en": "wearing a neat light sky-blue short-sleeve collared polo shirt and a classic silver wristwatch",
+      "setting_en": "seated behind a polished wooden table with a carved rosewood tea tray in a warm home-clinic wellness consultation room, with warm backlit wooden shelves of herbal boxes, trailing green pothos plants, and warm brown curtains behind him"
+    }
+  ],
+  "sample_products": [
+    {
+      "product_id": "1738158146037843775",
+      "name": "DrVitality Viên Uống Hỗ Trợ Thanh Lọc Gan 60 Viên Nén (Kế Sữa, Nghệ, Sắn Dây, Axit Amin)",
+      "sub_type": "Thực Phẩm Bảo Vệ Sức Khoẻ Gan • Có Card Rep CMT TikTok"
+    }
+  ],
+  "demo_video_caption": "Demo #007: DrVitality Hỗ Trợ Thanh Lọc Gan — Nam Trung Niên NV8 + Card Rep CMT TikTok + Voice Liền Mạch (1080p 60FPS)",
+  "role_skill_file": "ROLE_SKILL.md",
+  "ai_agent_command_example": "Tạo video cho sản phẩm 1738158146037843775 theo template 007",
+  "demo_project_ids": [
+    "1738158146037843775"
+  ]
+}

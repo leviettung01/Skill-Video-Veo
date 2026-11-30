@@ -15,11 +15,15 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 WS_DIR = os.path.dirname(os.path.dirname(SCRIPTS_DIR))
 GROK_DIR = os.path.dirname(WS_DIR)
-PROJECTS_DIR = os.path.join(WS_DIR, "projects")
 
 for _p_inc in (WS_DIR, SCRIPTS_DIR, GROK_DIR):
     if _p_inc not in sys.path:
         sys.path.insert(0, _p_inc)
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
+PROJECTS_DIR = _sp.get_projects_dir() if _sp is not None else os.path.join(WS_DIR, "projects")
 
 import grok_video_tool as gvt
 from google_flow_auth import profile_paths

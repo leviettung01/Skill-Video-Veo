@@ -26,8 +26,14 @@ CHARS_DIR = os.path.join(PIPELINE_DIR, "characters")
 VOICE_SAMPLES_DIR = os.path.join(PIPELINE_DIR, "voice_samples")
 VOICES_CHARS_PATH = os.path.join(PIPELINE_DIR, "voices_and_characters.json")
 SHEET_TEMPLATES_DIR = os.path.join(WS_DIR, "Template", "Character_Sheet_Templates")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
 SHEET_TEMPLATES_JSON = os.path.join(SHEET_TEMPLATES_DIR, "templates.json")
-PROJECTS_DIR = os.path.join(WS_DIR, "projects")
+PROJECTS_DIR = _sp.get_projects_dir() if _sp is not None else os.path.join(WS_DIR, "projects")
 
 
 def _default_owner_profile() -> str:
@@ -1489,6 +1495,7 @@ def _resolve_base_speaker_title(gender: str, flow_slug: str, tone_style: str = "
         "enceladus": "Enceladus",
         "iapetus": "Iapetus",
         "rasalgethi": "Rasalgethi",
+        "sadaltager": "Sadaltager",
         "schedar": "Schedar",
         "umbriel": "Umbriel",
         "zubenelgenubi": "Zubenelgenubi",
@@ -1581,7 +1588,8 @@ def create_custom_voice_on_flow(payload: dict) -> dict:
         import grok_video_tool as gvt
         from playwright.sync_api import sync_playwright
 
-        clean_cookies = _load_clean_flow_cookies()
+        req_prof = str(payload.get("profile_name") or "").strip()
+        clean_cookies = _load_clean_flow_cookies(req_prof)
         if not clean_cookies:
             return {"ok": False, "error": "Chưa tìm thấy Cookie phiên đăng nhập Google Flow. Hãy mở tab Tài Khoản & Flow để đăng nhập hoặc lấy Cookie!"}
 

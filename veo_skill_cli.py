@@ -36,10 +36,17 @@ if sys.platform == "win32":
         pass
 
 SKILL_DIR = Path(__file__).resolve().parent
-if str(SKILL_DIR) not in sys.path:
-    sys.path.insert(0, str(SKILL_DIR))
+_PIPELINE_SCRIPTS_DIR = SKILL_DIR / "flow_final_pipeline" / "scripts"
+for _inc_p in (SKILL_DIR, _PIPELINE_SCRIPTS_DIR):
+    if str(_inc_p) not in sys.path:
+        sys.path.insert(0, str(_inc_p))
 
-PROJECTS_DIR = SKILL_DIR / "projects"
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
+
+PROJECTS_DIR = Path(_sp.get_projects_dir()) if _sp is not None else (SKILL_DIR / "projects")
 ROLE_SKILLS_LOCAL_DIR = SKILL_DIR / "role_skills"
 SKILLS_DOCS_DIR = SKILL_DIR / "skills"
 PROJECTS_INDEX_FILE = PROJECTS_DIR / "projects_index.json"

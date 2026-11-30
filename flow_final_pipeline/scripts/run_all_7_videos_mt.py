@@ -18,13 +18,17 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 WS_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, "..", ".."))
 GROK_DIR = WS_DIR
-PROJECTS_DIR = os.path.join(WS_DIR, "projects")
-BUILD_FINAL_SCRIPT = os.path.join(SCRIPTS_DIR, "build_final.py")
-
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 if WS_DIR not in sys.path:
     sys.path.insert(0, WS_DIR)
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
+PROJECTS_DIR = _sp.get_projects_dir() if _sp is not None else os.path.join(WS_DIR, "projects")
+FINAL_VIDEOS_DIR = _sp.get_final_videos_dir() if _sp is not None else os.path.join(WS_DIR, "final_videos")
+BUILD_FINAL_SCRIPT = os.path.join(SCRIPTS_DIR, "build_final.py")
 import grok_video_tool as gvt
 import google_flow_auth as gfa
 from google_flow_auth import profile_paths
@@ -131,7 +135,10 @@ def call_flow_rpc_cffi(http_session, cookie_hdr, wiz, project_id, rpcid, payload
     }
     r = http_session.post(url, headers=headers, data=body, timeout=90)
     if r.status_code != 200:
-        return False, None, f"HTTP {r.status_code}: {r.text[:250]}"
+        compact_err = " ".join(str(r.text or "").split())[:140]
+        if r.status_code == 401:
+            return False, None, f"HTTP 401 UNAUTHENTICATED: {compact_err[:80]}"
+        return False, None, f"HTTP {r.status_code}: {compact_err}"
     return gvt._parse_batchexecute_wrb(r.text, rpcid)
 
 
@@ -156,6 +163,7 @@ _EXT_CAPTCHA_COOL_UNTIL = [0.0]
 _EXT_LAST_RESET_TS = [0.0]
 _ACC_TMT_STREAK = {}
 _ACC_LAST_RPC_TS = {}
+_GLOBAL_LAST_GEN_RPC_TS = [0.0]
 _ACC_LOCKS_GUARD = threading.Lock()
 _SPRCAD_CONSEC_FAILS = [0]
 _SPRCAD_SKIP_UNTIL = [0.0]
@@ -207,12 +215,19 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
     acc_key = str(prof_name or "_default").strip() or "_default"
     br = _EXT_BRIDGE_BOX[0] if use_ext else None
     with _ACC_LOCKS_GUARD:
+        now_r = time.time()
+        if now_r >= float(_EXT_CAPTCHA_COOL_UNTIL[0] or 0.0) and int(_ACC_TMT_STREAK.get(acc_key, 0) or 0) >= 2:
+            _ACC_TMT_STREAK[acc_key] = 0
         cur_tmt_st = int(_ACC_TMT_STREAK.get(acc_key, 0) or 0)
-        wait_rpc = max(0.0, 1.3 - (time.time() - float(_ACC_LAST_RPC_TS.get(acc_key, 0.0) or 0.0)))
+        acc_ready_r = float(_ACC_LAST_RPC_TS.get(acc_key, 0.0) or 0.0) + 1.3
+        glob_ready_r = (float(_GLOBAL_LAST_GEN_RPC_TS[0] or 0.0) + 5.5) if rpcid != "maseQ" else now_r
+        slot_r = max(now_r, acc_ready_r, glob_ready_r)
+        _ACC_LAST_RPC_TS[acc_key] = slot_r
+        if rpcid != "maseQ":
+            _GLOBAL_LAST_GEN_RPC_TS[0] = slot_r
+        wait_rpc = max(0.0, slot_r - now_r)
     if wait_rpc > 0.05:
         time.sleep(wait_rpc)
-    with _ACC_LOCKS_GUARD:
-        _ACC_LAST_RPC_TS[acc_key] = time.time()
 
     # When Extension reCAPTCHA score is cooling down after UNUSUAL_ACTIVITY, route directly to Stealth Playwright
     # so accounts keep producing with fresh per-account sessions while Extension resets tabs.
@@ -220,7 +235,7 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
     try_ext_first = (
         (br is not None and bool(eff_ck))
         and not ext_in_captcha_cool
-        and not (cur_tmt_st >= 2 and (cur_tmt_st % 2 == 1) and page is not None)
+        and not (cur_tmt_st >= 1 and page is not None)
     )
     if try_ext_first:
         try:
@@ -237,8 +252,9 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
                     _EXT_RCAP_TMT_STREAK[0] = 0
                     _EXT_CAPTCHA_STREAK[0] = 0
                     _EXT_CAPTCHA_COOL_UNTIL[0] = 0.0
-                    with _ACC_LOCKS_GUARD:
-                        _ACC_TMT_STREAK[acc_key] = 0
+                    if rpcid != "maseQ":
+                        with _ACC_LOCKS_GUARD:
+                            _ACC_TMT_STREAK[acc_key] = 0
                     return True, inner_ext, None
                 err_up = str(err_ext or "").upper()
                 is_unusual_captcha = any(k in err_up for k in ("UNUSUAL_ACTIVITY", "RECAPTCHA"))
@@ -262,8 +278,22 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
                 ) or ("[8]" in str(err_ext or ""))
                 if not is_rcap_or_tmt or is_hard_rate_or_biz:
                     if "TOO_MUCH_TRAFFIC" in err_ext_up or "[8]" in str(err_ext or "") or "HIGH_TRAFFIC" in err_ext_up:
+                        do_ext_tmt_reset = False
                         with _ACC_LOCKS_GUARD:
                             _ACC_TMT_STREAK[acc_key] = int(_ACC_TMT_STREAK.get(acc_key, 0) or 0) + 1
+                            _EXT_RCAP_TMT_STREAK[0] += 1
+                            if _EXT_RCAP_TMT_STREAK[0] >= 2:
+                                _EXT_CAPTCHA_COOL_UNTIL[0] = max(_EXT_CAPTCHA_COOL_UNTIL[0], time.time() + 60.0)
+                                _EXT_RCAP_TMT_STREAK[0] = 0
+                                if (time.time() - _EXT_LAST_RESET_TS[0]) >= 60.0:
+                                    _EXT_LAST_RESET_TS[0] = time.time()
+                                    do_ext_tmt_reset = True
+                        if do_ext_tmt_reset:
+                            print("🔄 [Captcha-Fallback] Extension gặp chuỗi [8] liên tiếp -> reset tab Extension & chuyển sang Playwright Stealth 60s!", flush=True)
+                            try:
+                                br.notify_recaptcha_score_dead()
+                            except Exception:
+                                pass
                     # Do NOT fall through to Playwright page.evaluate when Flow already returned [8] / quota / policy!
                     return False, None, fmt_ext_err
                 if is_unusual_captcha:
@@ -310,8 +340,9 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
 
     def _do_pw_rpc():
         with _get_acc_page_lock(prof_name):
-            with _ACC_LOCKS_GUARD:
-                pw_should_clear = int(_ACC_TMT_STREAK.get(acc_key, 0) or 0) >= 3
+            # Do not blindly clear _grecaptcha on [8] retries — wiping the Enterprise cookie poisons score in headless Chrome.
+            # Explicit [7]/captcha_score clearing is already handled in _handle_task_failure_switch.
+            pw_should_clear = False
             rcap, rcap_err = _eval_flow_rcap(page, recaptcha_action, clear_cookie=pw_should_clear)
             if not rcap:
                 return None, f"{rpcid} rcap failed: {rcap_err}"
@@ -361,8 +392,9 @@ def _post_flow_rpc(page, wiz, project_id, rpcid, payload_builder_fn, recaptcha_a
             with _ACC_LOCKS_GUARD:
                 _ACC_TMT_STREAK[acc_key] = int(_ACC_TMT_STREAK.get(acc_key, 0) or 0) + 1
         return False, None, (f"{rpcid} {err_w}" if rpcid in ("SPrCad", "p0UkFb", "maseQ") else f"{err_w}")
-    with _ACC_LOCKS_GUARD:
-        _ACC_TMT_STREAK[acc_key] = 0
+    if rpcid != "maseQ":
+        with _ACC_LOCKS_GUARD:
+            _ACC_TMT_STREAK[acc_key] = 0
     return True, inner_w, None
 
 
@@ -716,19 +748,28 @@ def submit_scene_in_page(page, wiz, task):
         return False, None, f"{err_v}"
 
     ret_uuid = m_uuid
+    got_server_uuid = False
     try:
         if len(inner_v) > 3 and isinstance(inner_v[3], list) and inner_v[3]:
             cand_u = inner_v[3][0][0]
             if isinstance(cand_u, str) and len(cand_u) >= 32:
                 ret_uuid = cand_u
+                got_server_uuid = True
     except Exception:
         pass
+    try:
+        task["_mzza_inner_preview"] = json.dumps(inner_v, ensure_ascii=False)[:240]
+    except Exception:
+        task["_mzza_inner_preview"] = str(inner_v)[:240]
+    task["_mzza_got_server_uuid"] = got_server_uuid
+    if not got_server_uuid:
+        print(f"⚠️ [{pid} | {sc_id}] MZZa6b không trả server UUID (fallback m_uuid={m_uuid[:8]}) | inner={task['_mzza_inner_preview']}", flush=True)
     credits_left = inner_v[1] if len(inner_v) > 1 and isinstance(inner_v[1], int) else None
     if credits_left is not None and worker_prof and hasattr(gvt, "update_flow_account_credits_realtime"):
         gvt.update_flow_account_credits_realtime(worker_prof, credits_left)
     task["_last_credits_left"] = credits_left
     prod_tag = f"+prod={prod_uuid[:8]}" if prod_uuid else ""
-    print(f"🚀 [{pid} | {sc_id}] Submitted MZZa6b (ref={ref_uuid[:8]}{prod_tag} | TK:{worker_prof}) -> media_uuid={ret_uuid} (Credits: {credits_left})", flush=True)
+    print(f"🚀 [{pid} | {sc_id}] Submitted MZZa6b (model={model_key} | ref={ref_uuid[:8]}{prod_tag} | TK:{worker_prof}) -> media_uuid={ret_uuid} (Credits: {credits_left})", flush=True)
     return True, ret_uuid, None
 
 
@@ -928,7 +969,7 @@ def check_and_queue_ffmpeg(ffmpeg_pool, ffmpeg_futures, pid, pdir, v_key, scenes
     with STATE_LOCK:
         if key in FFMPEG_SUBMITTED:
             return
-        final_mp4 = os.path.join(WS_DIR, "final_videos", get_final_video_filename(pid, v_key))
+        final_mp4 = os.path.join(FINAL_VIDEOS_DIR, get_final_video_filename(pid, v_key))
         if os.path.exists(final_mp4) and os.path.getsize(final_mp4) > 50000:
             FFMPEG_SUBMITTED.add(key)
             return
@@ -985,17 +1026,44 @@ def _http_check_flow_cookies(cookies_list: list, target_pid: str = "", timeout_s
     """Kiểm tra nhanh cookie Google Flow bằng HTTP (không mở Chrome) để loại sớm tài khoản hết hạn."""
     if not cookies_list:
         return False, "empty_cookies"
-    chosen = {}
-    for c in cookies_list:
-        nm = str(c.get("name") or "")
-        val = str(c.get("value") or "")
-        if not nm or not val or "GRECAPTCHA" in nm.upper():
-            continue
-        dom = str(c.get("domain") or "").lower()
-        rank = 3 if "flow.google" in dom else (2 if "labs.google" in dom else 1)
-        if nm not in chosen or rank >= chosen[nm][0]:
-            chosen[nm] = (rank, val)
-    hdr = "; ".join(f"{k}={v[1]}" for k, v in chosen.items())
+    if hasattr(gvt, "filter_flow_cookies"):
+        hdr, _ = gvt.filter_flow_cookies(cookies_list, allow_labs=False, essential_only=False)
+    else:
+        import urllib.parse as _up
+        prio = {"flow.google.com": 4, ".flow.google.com": 3, ".google.com": 2, "google.com": 1}
+        now_ts = time.time()
+        chosen = {}
+        for c in cookies_list:
+            if not isinstance(c, dict):
+                continue
+            nm = str(c.get("name") or "").strip()
+            val = str(c.get("value") or "")
+            if not nm or not val or "GRECAPTCHA" in nm.upper():
+                continue
+            try:
+                exp = float(c.get("expires", -1) or -1)
+            except Exception:
+                exp = -1
+            if exp > 0 and exp <= now_ts:
+                continue
+            dom = str(c.get("domain") or "").strip().lower()
+            if not dom and c.get("url"):
+                try:
+                    dom = str(_up.urlparse(str(c["url"])).hostname or "").strip().lower()
+                except Exception:
+                    dom = ""
+            if not dom:
+                if nm.startswith("__Host-") or nm == "LSID":
+                    continue
+                dom = ".google.com"
+            rank = prio.get(dom, 0)
+            if rank == 0:
+                continue
+            if nm.startswith("__Host-") and dom != "flow.google.com":
+                continue
+            if nm not in chosen or rank >= chosen[nm][0]:
+                chosen[nm] = (rank, val)
+        hdr = "; ".join(f"{k}={v[1]}" for k, v in chosen.items())
     if not hdr:
         return False, "no_valid_cookie_pairs"
 
@@ -1044,9 +1112,17 @@ def _build_variant_followup_tasks(t, gen_uuid, u_id, eff_proj_id, owner_acc, pdi
     v_key = t["v_key"]
     base_char = t["base_char"]
     new_tasks = []
+    state_path = os.path.join(pdir, "flow_state.json")
+    existing_scenes = {}
+    if os.path.isfile(state_path):
+        with open(state_path, encoding="utf-8") as state_file:
+            existing_scenes = (json.load(state_file).get("scene_uuids") or {})
     for sc in (t.get("scenes") or []):
         sc_id = sc["id"]
         out_mp4 = os.path.join(pdir, sc["file"])
+        if existing_scenes.get(sc_id):
+            # A prior paid submission must never be replaced automatically.
+            continue
         if os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 50000:
             continue
         new_tasks.append({
@@ -1344,7 +1420,7 @@ def main():
 
     initial_ffmpeg_checks = []
 
-    def _enqueue_single_product(pid: str):
+    def _enqueue_single_product(pid: str, re_enqueue_existing: bool = False):
         pdir = os.path.join(PROJECTS_DIR, pid)
         prompts_file_p = os.path.join(pdir, "prompts.json")
         if not os.path.isfile(prompts_file_p):
@@ -1370,7 +1446,25 @@ def main():
                 pass
         # Xoá trạng thái failed_scenes cũ khi người dùng bấm chạy lại dự án này
         state["failed_scenes"] = []
+        if re_enqueue_existing and pid in prod_meta:
+            with STATE_LOCK:
+                old_state = prod_meta[pid][2]
+                old_state.clear()
+                old_state.update(state)
+                state = old_state
+                old_refs = prod_meta[pid][3]
+                old_refs.clear()
+                old_refs.update(refs_state)
+                refs_state = old_refs
         prod_meta[pid] = (pdir, prompts_data, state, refs_state)
+
+        def _is_task_already_scheduled(task_k: str) -> bool:
+            if not re_enqueue_existing:
+                return False
+            with QUEUE_LOCK:
+                if task_k in inflight_tasks or task_k in in_submit_tasks:
+                    return True
+                return any(q.get("key") == task_k for q in pending_queue)
 
         only_vkeys_env = {x.strip() for x in str(os.environ.get("FLOW_ONLY_VKEYS") or "").split(",") if x.strip()}
         for v_key in list(prompts_data.get("videos", {}).keys()):
@@ -1387,20 +1481,26 @@ def main():
             is_pov_only = bool(v_info.get("pov_only") or "pov" in tpl_id_low or tpl_id_low == "do_an_vat")
             scene_dur_sec = int(v_info.get("scene_duration_sec") or prompts_data.get("scene_duration_sec") or 10)
             forced_single_prof = active_flow_accs[0]["profile_name"] if (len(active_flow_accs) == 1 and not multi_acc_enabled) else ""
+            target_acc_chk = forced_single_prof or PROF_NAME
             project_id = _resolve_default_flow_pid(forced_single_prof) if forced_single_prof else (v_info.get("project_id") or _resolve_default_flow_pid(PROF_NAME))
             char_id = v_info.get("character_id") or ""
             voice_id = v_info.get("voice_id") or ""
             ref_img_rel = v_info["ref_image"]
             ref_img_abs = os.path.join(pdir, ref_img_rel)
 
-            prod_uuids = refs_state.get("uploaded_prod_refs", {}).get(base_char) or refs_state.get(base_char, {}).get("prod_ref_uuids", [])
-            if prod_uuids and not refs_state["uploaded_prod_refs"].get(base_char):
-                refs_state["uploaded_prod_refs"][base_char] = prod_uuids[:1]
+            prod_uuids = (
+                refs_state.get("uploaded_prod_refs_by_account", {})
+                .get(target_acc_chk, {})
+                .get(f"{project_id}:{base_char}")
+                or []
+            )
             primary_rel = (v_info.get("primary_product_refs") or prompts_data.get("primary_product_refs") or ["prod_1.jpg"])[0]
             primary_prod_img = os.path.join(pdir, "product_images", primary_rel)
 
             var_entry = refs_state["variants"].get(v_key, {})
             ref_uuid = var_entry.get("ref_image_uuid") or state.get("uploaded_refs", {}).get(ref_img_rel)
+            ref_owner_acc = str(var_entry.get("owner_account") or "").strip()
+            ref_owner_proj = str(var_entry.get("owner_project_id") or "").strip()
             has_unique_ref = bool(ref_uuid and os.path.exists(ref_img_abs) and os.path.getsize(ref_img_abs) > 10000)
 
             scenes = v_info["scenes"]
@@ -1408,6 +1508,8 @@ def main():
             out_thumb_proj = os.path.join(pdir, "thumbnails", f"{pid}_{char_v_code}_thumb.jpg")
             need_thumb = bool(
                 cfg.get("auto_generate_thumbnail", True)
+                and not v_info.get("skip_thumbnail")
+                and not prompts_data.get("skip_thumbnail")
                 and _esm is not None
                 and not (os.path.exists(out_thumb_proj) and os.path.getsize(out_thumb_proj) > 10000)
             )
@@ -1415,7 +1517,7 @@ def main():
                 state["uploaded_refs"][ref_img_rel] = ref_uuid
                 save_prod_state(pdir, state, refs_state)
                 needs_2k_upgrade = not is_ref_image_2k(ref_img_abs)
-                if needs_2k_upgrade:
+                if needs_2k_upgrade and not _is_task_already_scheduled(f"{pid}_{v_key}_2k"):
                     with QUEUE_LOCK:
                         pending_queue.append({
                             "type": "upsample_ref_2k",
@@ -1434,7 +1536,7 @@ def main():
                     os.path.exists(os.path.join(pdir, _s["file"])) and os.path.getsize(os.path.join(pdir, _s["file"])) > 50000
                     for _s in scenes
                 )
-                if need_thumb and has_dl_scene:
+                if need_thumb and has_dl_scene and not _is_task_already_scheduled(f"{pid}_{v_key}_thumb"):
                     with QUEUE_LOCK:
                         pending_queue.append({
                             "type": "thumb_img",
@@ -1452,55 +1554,85 @@ def main():
                             "out_file": out_thumb_proj,
                             "retries": 0,
                         })
-                initial_ffmpeg_checks.append((pid, pdir, v_key, scenes))
+                if not re_enqueue_existing:
+                    initial_ffmpeg_checks.append((pid, pdir, v_key, scenes))
             else:
                 needs_2k_upgrade = False
-                with QUEUE_LOCK:
-                    pending_queue.append({
-                        "type": "ref_img",
-                        "key": f"{pid}_{v_key}_ref",
-                        "pid": pid,
-                        "pdir": pdir,
-                        "v_key": v_key,
-                        "char_v": char_v_code,
-                        "base_char": base_char,
-                        "primary_prod_img": primary_prod_img,
-                        "project_id": project_id,
-                        "char_id": char_id,
-                        "pov_only": is_pov_only,
-                        "scene_duration_sec": scene_dur_sec,
-                        "flow_video_model": FLOW_VIDEO_MODEL,
-                        "preferred_account": forced_single_prof or None,
-                        "prod_uuids": prod_uuids,
-                        "prompt_str": v_info["ref_image_prompt"],
-                        "ref_img_rel": ref_img_rel,
-                        "out_file": ref_img_abs,
-                        "out_thumb_proj": out_thumb_proj,
-                        "need_thumb": need_thumb,
-                        "style": v_info.get("style", ""),
-                        "scenes": scenes,
-                        "voice_id": voice_id,
-                        "retries": 0,
-                    })
+                if not _is_task_already_scheduled(f"{pid}_{v_key}_ref"):
+                    with QUEUE_LOCK:
+                        pending_queue.append({
+                            "type": "ref_img",
+                            "key": f"{pid}_{v_key}_ref",
+                            "pid": pid,
+                            "pdir": pdir,
+                            "v_key": v_key,
+                            "char_v": char_v_code,
+                            "base_char": base_char,
+                            "primary_prod_img": primary_prod_img,
+                            "project_id": project_id,
+                            "char_id": char_id,
+                            "pov_only": is_pov_only,
+                            "scene_duration_sec": scene_dur_sec,
+                            "flow_video_model": FLOW_VIDEO_MODEL,
+                            "preferred_account": forced_single_prof or None,
+                            "prod_uuids": prod_uuids,
+                            "prompt_str": v_info["ref_image_prompt"],
+                            "ref_img_rel": ref_img_rel,
+                            "out_file": ref_img_abs,
+                            "out_thumb_proj": out_thumb_proj,
+                            "need_thumb": need_thumb,
+                            "style": v_info.get("style", ""),
+                            "scenes": scenes,
+                            "voice_id": voice_id,
+                            "retries": 0,
+                        })
                 continue
 
             for sc in scenes:
                 sc_id = sc["id"]
                 out_mp4 = os.path.join(pdir, sc["file"])
                 if os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 50000:
-                    print(f"✔ [{pid} | {sc_id}] Already downloaded ({os.path.getsize(out_mp4)//1024} KB)", flush=True)
+                    if not re_enqueue_existing:
+                        print(f"✔ [{pid} | {sc_id}] Already downloaded ({os.path.getsize(out_mp4)//1024} KB)", flush=True)
+                    continue
+                if _is_task_already_scheduled(f"{pid}_{sc_id}"):
+                    continue
+                sc_err = (state.get("scene_errors") or {}).get(sc_id)
+                if (
+                    not re_enqueue_existing
+                    and isinstance(sc_err, dict)
+                    and sc_err.get("terminal")
+                    and "rpc_err:[5]" in str(sc_err.get("raw") or sc_err.get("message") or "")
+                    and (state.get("rpc5_retried") or {}).get(sc_id)
+                ):
+                    print(f"⏭️ [{pid} | {sc_id}] Bỏ qua tự động gửi lại (đã từng thử lại sau rpc_err:[5] và tiếp tục bị Flow từ chối; bấm Re-try hoặc tạo lại ảnh ref để thử lại).", flush=True)
                     continue
 
                 existing_vid_uuid = state.get("scene_uuids", {}).get(sc_id)
-                can_resume_inflight = bool(has_unique_ref and not needs_2k_upgrade and existing_vid_uuid and len(inflight_tasks) < MAX_INFLIGHT)
+                # Polling an existing submission does not consume a new generation slot.
+                # Never turn a saved submission into a new paid render just because
+                # the current in-flight limit has been reached.
+                can_resume_inflight = bool(existing_vid_uuid)
                 init_stage = "upsample_1080p" if (existing_vid_uuid and str(existing_vid_uuid).endswith("_upsampled")) else "base_720p"
+                has_720p_tmp_resume = bool(
+                    can_resume_inflight
+                    and init_stage == "base_720p"
+                    and os.path.exists(out_mp4 + ".720p.tmp")
+                    and os.path.getsize(out_mp4 + ".720p.tmp") > 50000
+                )
                 saved_scene_acc = str((state.get("scene_accounts") or {}).get(sc_id) or "").strip() if can_resume_inflight else ""
                 if saved_scene_acc and not any(a["profile_name"] == saved_scene_acc for a in active_flow_accs):
                     saved_scene_acc = ""
                 resumed_proj_id = (_resolve_default_flow_pid(saved_scene_acc) or project_id) if saved_scene_acc else project_id
+                stale_single_ref = bool(
+                    forced_single_prof
+                    and not can_resume_inflight
+                    and (ref_owner_acc != forced_single_prof or ref_owner_proj != project_id)
+                )
+                task_owner_acc = (ref_owner_acc or "__legacy__") if stale_single_ref else (forced_single_prof or saved_scene_acc or ref_owner_acc or None)
                 task_obj = {
-                    "type": "vid_scene",
-                    "stage": init_stage,
+                    "type": "upsample_1080p" if has_720p_tmp_resume else "vid_scene",
+                    "stage": "upsample_1080p" if has_720p_tmp_resume else init_stage,
                     "key": f"{pid}_{sc_id}",
                     "pid": pid,
                     "pdir": pdir,
@@ -1513,19 +1645,24 @@ def main():
                     "flow_video_model": FLOW_VIDEO_MODEL,
                     "preferred_account": forced_single_prof or saved_scene_acc or None,
                     "account_name": forced_single_prof or saved_scene_acc or None,
+                    "owner_account": task_owner_acc,
                     "project_id": resumed_proj_id,
                     "ref_uuid": ref_uuid,
                     "prod_uuid": prod_uuids[0] if prod_uuids else None,
                     "voice_id": voice_id,
                     "out_mp4": out_mp4,
                     "retries": 0,
-                    "media_uuid": existing_vid_uuid if can_resume_inflight else None,
-                    "base_video_uuid": str(existing_vid_uuid).removesuffix("_upsampled") if (can_resume_inflight and init_stage == "upsample_1080p") else None,
-                    "submitted_at": time.time() if can_resume_inflight else 0,
+                    "media_uuid": None if has_720p_tmp_resume else (existing_vid_uuid if can_resume_inflight else None),
+                    "base_video_uuid": str(existing_vid_uuid) if has_720p_tmp_resume else (str(existing_vid_uuid).removesuffix("_upsampled") if (can_resume_inflight and init_stage == "upsample_1080p") else None),
+                    "submitted_at": 0 if has_720p_tmp_resume else (time.time() if can_resume_inflight else 0),
                     "_resumed_from_state": can_resume_inflight,
+                    "_need_ref_reupload": stale_single_ref,
                 }
                 with QUEUE_LOCK:
-                    if task_obj["media_uuid"]:
+                    if has_720p_tmp_resume:
+                        pending_queue.insert(0, task_obj)
+                        print(f"🔄 [{pid} | {sc_id}] Resuming 720p backup -> queueing 1080p Upsample (0 credits)", flush=True)
+                    elif task_obj["media_uuid"]:
                         inflight_tasks[task_obj["key"]] = task_obj
                         print(f"🔄 [{pid} | {sc_id}] Resuming in-flight poll for media_uuid={existing_vid_uuid} ({init_stage})", flush=True)
                     else:
@@ -1533,6 +1670,21 @@ def main():
 
     for pid in list(only_pids):
         _enqueue_single_product(pid)
+
+    try:
+        ffp_dir_init = os.path.dirname(SCRIPTS_DIR)
+        active_runner_init = os.path.join(ffp_dir_init, "active_mt_runner.json")
+        if hasattr(gvt, "atomic_write_json"):
+            gvt.atomic_write_json(
+                active_runner_init,
+                {
+                    "pid_os": os.getpid(),
+                    "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "initial_pids": list(only_pids),
+                },
+            )
+    except Exception:
+        pass
 
     print(f"\n=== MULTI-THREADED PIPELINE READY: {len(inflight_tasks)} in-flight, {len(pending_queue)} tasks queued ===", flush=True)
     write_pipeline_heartbeat(
@@ -1777,6 +1929,9 @@ def main():
         unhealthy_accounts = {}
         rate_limit_streak = {}
         rate_limit_until = {}
+        upsample_cool_until = {}
+        upsample_fail_cool_until = {}
+        upsample_rl_streak = {}
         _acc_last_reopen_ts = {}
         consec_tmt_global = [0]
         quota_exhausted_accounts = set()
@@ -1790,6 +1945,13 @@ def main():
                 rate_limit_until.pop(p_name, None)
                 rate_limit_streak[p_name] = 0
                 consec_tmt_global[0] = 0
+                up_fail_cd = float(upsample_fail_cool_until.get(p_name, 0.0) or 0.0)
+                if up_fail_cd > time.time():
+                    upsample_cool_until[p_name] = up_fail_cd
+                else:
+                    upsample_cool_until.pop(p_name, None)
+                    upsample_fail_cool_until.pop(p_name, None)
+                    upsample_rl_streak.pop(p_name, None)
             with _ACC_LOCKS_GUARD:
                 _ACC_TMT_STREAK[p_name] = 0
             if hasattr(gvt, "clear_flow_account_cooldown"):
@@ -1815,23 +1977,19 @@ def main():
                 elif cooldown_sec is not None:
                     dur = float(cooldown_sec)
                 elif kind == "rate_limit":
+                    now_u = time.time()
+                    prev_rl_until = float(rate_limit_until.get(p_name, 0.0) or 0.0)
+                    if prev_rl_until > now_u + 1.0:
+                        unhealthy_accounts[p_name] = max(unhealthy_accounts.get(p_name, 0.0), prev_rl_until)
+                        return max(1.0, prev_rl_until - now_u)
                     st_cnt = int(rate_limit_streak.get(p_name, 0)) + 1
                     rate_limit_streak[p_name] = st_cnt
                     consec_tmt_global[0] += 1
-                    # Progressive window backoff: short retry (1-2), then genuine 35-300s drain when one account hits extended [8] lock
-                    if st_cnt == 1:
-                        dur = 6.0
-                    elif st_cnt == 2:
-                        dur = 15.0
-                    elif st_cnt == 3:
-                        dur = 35.0
-                    elif st_cnt == 4:
-                        dur = 75.0
-                    elif st_cnt == 5:
-                        dur = 150.0
-                    else:
-                        dur = min(300.0, 150.0 + 75.0 * (st_cnt - 5))
-                    rate_limit_until[p_name] = max(rate_limit_until.get(p_name, 0.0), time.time() + dur)
+                    # Progressive window backoff + stagger jitter: prevent multi-account synchronized wakeup collisions
+                    dur = (25.0, 50.0, 85.0, 120.0)[min(st_cnt - 1, 3)] + random.uniform(5.0, 35.0)
+                    rl_end_u = max(prev_rl_until, now_u + dur)
+                    rate_limit_until[p_name] = rl_end_u
+                    upsample_cool_until[p_name] = max(float(upsample_cool_until.get(p_name, 0.0) or 0.0), rl_end_u + 60.0)
                 else:
                     dur = float({"account_quota": 900.0, "account_auth": 180.0, "captcha_score": 8.0}.get(kind, 30.0))
                 unhealthy_accounts[p_name] = max(unhealthy_accounts.get(p_name, 0.0), time.time() + dur)
@@ -1851,6 +2009,8 @@ def main():
         def _is_prof_cooling(p_name: str, now_v: float) -> bool:
             with QUEUE_LOCK:
                 if p_name in quota_exhausted_accounts:
+                    return True
+                if rate_limit_until.get(p_name, 0.0) > now_v:
                     return True
                 if unhealthy_accounts.get(p_name, 0.0) > now_v:
                     return True
@@ -1954,13 +2114,13 @@ def main():
                             pass
                     return []
 
-                disk_fresh = _load_fresh_disk_cookies_acc(prof_name) if force_reopen else []
+                disk_fresh = _load_fresh_disk_cookies_acc(prof_name)
                 use_cookies = disk_fresh or acc_entry.get("clean_cookies") or clean_cookies
                 if disk_fresh:
                     acc_entry["clean_cookies"] = disk_fresh
                 ok_http, http_info = _http_check_flow_cookies(use_cookies, cand_pids[0] if cand_pids else "")
                 last_rf_ts = _last_acc_refresh_ts.get(prof_name, 0.0)
-                need_prof_refresh = ((not ok_http) or force_reopen) and ((time.time() - last_rf_ts) >= 90.0)
+                need_prof_refresh = ((not ok_http) or str(http_info or "").startswith("needs_chrome_refresh:")) and ((time.time() - last_rf_ts) >= 90.0)
                 if need_prof_refresh and hasattr(gvt, "_refresh_google_profile"):
                     _last_acc_refresh_ts[prof_name] = time.time()
                     try:
@@ -2087,13 +2247,22 @@ def main():
                             },
                             "uses": 0,
                         }
-                        unhealthy_accounts.pop(prof_name, None)
-                        if hasattr(gvt, "clear_flow_account_cooldown"):
+                        with QUEUE_LOCK:
+                            auth_fail_counts.pop(prof_name, None)
+                            active_rl_until = float(rate_limit_until.get(prof_name, 0.0) or 0.0)
+                            if active_rl_until > time.time():
+                                unhealthy_accounts[prof_name] = max(unhealthy_accounts.get(prof_name, 0.0), active_rl_until)
+                            else:
+                                unhealthy_accounts.pop(prof_name, None)
+                        if active_rl_until <= time.time() and hasattr(gvt, "clear_flow_account_cooldown"):
                             try:
                                 gvt.clear_flow_account_cooldown(prof_name)
                             except Exception:
                                 pass
                         acc_contexts[prof_name] = st_entry
+                        if force_reopen and float(_EXT_CAPTCHA_COOL_UNTIL[0] or 0.0) <= time.time():
+                            with _ACC_LOCKS_GUARD:
+                                _ACC_TMT_STREAK[prof_name] = 0
                         if not wiz_box[0] or prof_name == primary_prof_name:
                             wiz_box[0] = wz
                             cookie_hdr_box[0] = hdr
@@ -2312,7 +2481,7 @@ def main():
             if any(k in err_low_r for k in ("not_found", "invalid", "upload", "media_uuid")):
                 task_dict["_need_ref_reupload"] = True
             if task_dict.get("type") == "vid_scene" and task_dict.get("voice_id") and task_dict.get("retries", 0) >= 2:
-                if kind in ("captcha_score",) or any(k in err_low_r for k in ("not_found", "unusual_activity", "[5]", "[7]")):
+                if kind != "rate_limit" and any(k in err_low_r for k in ("not_found", "[5]", "invalid_argument", "voice")):
                     if not task_dict.get("_drop_voice_id"):
                         task_dict["_drop_voice_id"] = True
                         print(f"🎙️ [{task_dict.get('pid')} | {task_dict.get('key')}] Bỏ voice_id UUID cũ khi retry để tránh lỗi tài khoản khác (giữ nguyên giọng từ Prompt).", flush=True)
@@ -2346,15 +2515,28 @@ def main():
             else:
                 task_dict["_rpc5_cnt"] = 0
             st_up = st_str.upper()
+            if "HTTP 401" in st_up or "UNAUTHENTICATED" in st_up:
+                task_dict["_http401_cnt"] = int(task_dict.get("_http401_cnt", 0)) + 1
+            else:
+                task_dict["_http401_cnt"] = 0
             if "HTTP 400" in st_up or "INVALID_ARGUMENT" in st_up:
                 task_dict["_http400_cnt"] = int(task_dict.get("_http400_cnt", 0)) + 1
             else:
                 task_dict["_http400_cnt"] = 0
             if st_str.startswith("failed_") or st_str.startswith("dl_err:"):
                 return True
+            if task_dict.get("_http401_cnt", 0) >= 3:
+                return True
             if "rpc_err:[5]" in st_str:
-                need_hits = 4 if task_dict.get("_saw_active_status") else 2
-                need_sec = 50 if task_dict.get("_saw_active_status") else 20
+                if task_dict.get("_saw_active_status"):
+                    need_hits = 4
+                    need_sec = 50
+                elif task_dict.get("stage") == "base_720p" and not task_dict.get("_resumed_from_state"):
+                    need_hits = 5
+                    need_sec = 45
+                else:
+                    need_hits = 2
+                    need_sec = 20
                 if task_dict.get("_rpc5_cnt", 0) >= need_hits and elapsed >= need_sec:
                     task_dict["_need_ref_reupload"] = True
                     return True
@@ -2415,7 +2597,7 @@ def main():
                 with QUEUE_LOCK:
                     now_re = time.time()
                     rl_st_cur = int(rate_limit_streak.get(failed_prof, 0) or 0)
-                    if rl_st_cur in (6, 9, 12) and (now_re - float(_acc_last_reopen_ts.get(failed_prof, 0.0) or 0.0)) >= 120.0:
+                    if rl_st_cur in (3, 6, 9, 12) and (now_re - float(_acc_last_reopen_ts.get(failed_prof, 0.0) or 0.0)) >= 120.0:
                         _acc_last_reopen_ts[failed_prof] = now_re
                         do_reopen_rl = True
             if is_auth_failure or is_browser_closed or do_reopen_rl:
@@ -2511,21 +2693,21 @@ def main():
                 time.sleep(1.0)
                 return u_id
 
-        def ensure_char_photo_uuid(pid, pdir, state, refs_state, base_char, eff_project_id, pg=None, wiz=None, cur_acc=None):
+        def ensure_char_photo_uuid(pid, pdir, state, refs_state, base_char, eff_project_id, pg=None, wiz=None, cur_acc=None, force_reupload=False):
             cur_acc = cur_acc or cur_acc_box[0]
             pg = pg or page_box[0]
             wiz = wiz or wiz_box[0]
-            lk = _get_upload_lock(("char", cur_acc, pid, base_char))
+            lk = _get_upload_lock(("char", cur_acc, eff_project_id, base_char))
             with lk:
                 with STATE_LOCK:
                     acc_cmap = uploaded_char_by_acc.setdefault(cur_acc, {})
-                    if (pid, base_char) in acc_cmap:
-                        return acc_cmap[(pid, base_char)]
-                    if cur_acc == primary_prof_name:
-                        refs_state.setdefault("uploaded_char_refs", {})
-                        cached_u = refs_state["uploaded_char_refs"].get(base_char)
+                    if not force_reupload:
+                        if (eff_project_id, base_char) in acc_cmap:
+                            return acc_cmap[(eff_project_id, base_char)]
+                        acc_char_disk = refs_state.get("uploaded_char_refs_by_account", {}).get(cur_acc, {})
+                        cached_u = acc_char_disk.get(f"{eff_project_id}:{base_char}")
                         if cached_u:
-                            acc_cmap[(pid, base_char)] = cached_u
+                            acc_cmap[(eff_project_id, base_char)] = cached_u
                             return cached_u
                 chars_dir = os.path.join(WS_DIR, "flow_final_pipeline", "characters")
                 for ext in ("jpg", "png", "jpeg"):
@@ -2538,11 +2720,11 @@ def main():
                         if ok_c and c_uid:
                             with STATE_LOCK:
                                 acc_cmap = uploaded_char_by_acc.setdefault(cur_acc, {})
-                                acc_cmap[(pid, base_char)] = c_uid
+                                acc_cmap[(eff_project_id, base_char)] = c_uid
+                                refs_state.setdefault("uploaded_char_refs_by_account", {}).setdefault(cur_acc, {})[f"{eff_project_id}:{base_char}"] = c_uid
                                 if cur_acc == primary_prof_name:
                                     refs_state.setdefault("uploaded_char_refs", {})[base_char] = c_uid
-                            if cur_acc == primary_prof_name:
-                                save_prod_state(pdir, state, refs_state)
+                            save_prod_state(pdir, state, refs_state)
                             print(f"✅ [{pid} | {base_char.upper()} | {cur_acc}] Uploaded character photo -> uuid={c_uid}", flush=True)
                             time.sleep(0.4)
                             return c_uid
@@ -2554,45 +2736,94 @@ def main():
         stop_workers = threading.Event()
         active_worker_profiles = [a["profile_name"] for a in account_cookie_pool]
 
+        thumb_exec_lock = threading.Lock()
+
         def _execute_thumb_job(th_pid: str, th_vk: str, pref_prof: str):
-            now_th = time.time()
-            with QUEUE_LOCK:
-                avail_th_run = [a["profile_name"] for a in account_cookie_pool if a["profile_name"] not in quota_exhausted_accounts] or [PROF_NAME]
-                healthy_th_run = [p for p in avail_th_run if not _is_prof_cooling(p, now_th)]
-                if not healthy_th_run:
-                    already_q = any(
-                        q.get("type") == "thumb_img" and q.get("pid") == th_pid and q.get("v_key") == th_vk
-                        for q in pending_queue
+            with thumb_exec_lock:
+                now_th = time.time()
+                with QUEUE_LOCK:
+                    avail_th_run = [a["profile_name"] for a in account_cookie_pool if a["profile_name"] not in quota_exhausted_accounts] or [PROF_NAME]
+                    any_acc_cooling = any(
+                        _is_prof_cooling(p, now_th) or int(rate_limit_streak.get(p, 0) or 0) > 0
+                        for p in avail_th_run
                     )
-                    if not already_q:
-                        pending_queue.append({
-                            "type": "thumb_img",
-                            "key": f"{th_pid}_{th_vk}_thumb",
-                            "pid": th_pid,
-                            "v_key": th_vk,
-                            "next_retry_at": now_th + 20.0,
-                        })
-                    with STATE_LOCK:
-                        THUMB_FUTURES_BY_KEY.pop((th_pid, th_vk), None)
-                    return {"ok": False, "deferred": True, "error": "all_accounts_cooling"}
-                th_prof = pref_prof if pref_prof in healthy_th_run else healthy_th_run[0]
-            res = _esm.generate_thumbnail_for_variant(
-                pid=th_pid,
-                vkey=th_vk,
-                provider=cfg.get("thumbnail_provider", "google_flow"),
-                inject_01s=bool(cfg.get("auto_inject_thumbnail_01s", True)),
-                add_text_badge=False,
-                preferred_profile=th_prof,
-            ) if _esm else {"ok": False, "error": "Thumbnail engine unavailable"}
-            if res.get("ok"):
-                print(f"🖼️ Thumbnail AI saved ({th_prof}): {res.get('thumbnail_path')}", flush=True)
-                safe_sync_ui()
-            else:
-                err_th = str(res.get("error") or "")
-                print(f"⚠️ Thumbnail AI failed ({th_pid}/{th_vk} | {th_prof}): {err_th}", flush=True)
-                if _classify_mt_err(err_th) in ("rate_limit", "captcha_score"):
-                    _mark_unhealthy(th_prof, err_th, cooldown_sec=15.0)
-            return res
+                    healthy_th_run = (
+                        []
+                        if (any_acc_cooling or consec_tmt_global[0] > 0)
+                        else [p for p in avail_th_run if not _is_prof_cooling(p, now_th)]
+                    )
+                    if not healthy_th_run:
+                        already_q = any(
+                            q.get("type") == "thumb_img" and q.get("pid") == th_pid and q.get("v_key") == th_vk
+                            for q in pending_queue
+                        )
+                        if not already_q:
+                            pending_queue.append({
+                                "type": "thumb_img",
+                                "key": f"{th_pid}_{th_vk}_thumb",
+                                "pid": th_pid,
+                                "v_key": th_vk,
+                                "next_retry_at": now_th + 45.0,
+                            })
+                        with STATE_LOCK:
+                            THUMB_FUTURES_BY_KEY.pop((th_pid, th_vk), None)
+                        return {"ok": False, "deferred": True, "error": "account_cooling"}
+                    th_prof = pref_prof if pref_prof in healthy_th_run else healthy_th_run[0]
+                    last_th_t = acc_last_submit_ts.get(th_prof.lower(), 0.0)
+                    wait_th = max(0.0, (last_th_t + SUBMIT_DELAY_SEC) - now_th) if last_th_t > 0.0 else 0.0
+                    acc_last_submit_ts[th_prof.lower()] = now_th + wait_th
+                if wait_th > 0.05:
+                    stop_workers.wait(min(SUBMIT_DELAY_SEC, wait_th))
+                    with QUEUE_LOCK:
+                        now_th2 = time.time()
+                        any_cooling2 = any(
+                            _is_prof_cooling(p, now_th2) or int(rate_limit_streak.get(p, 0) or 0) > 0
+                            for p in avail_th_run
+                        )
+                        if any_cooling2 or consec_tmt_global[0] > 0 or _is_prof_cooling(th_prof, now_th2):
+                            already_q = any(
+                                q.get("type") == "thumb_img" and q.get("pid") == th_pid and q.get("v_key") == th_vk
+                                for q in pending_queue
+                            )
+                            if not already_q:
+                                pending_queue.append({
+                                    "type": "thumb_img",
+                                    "key": f"{th_pid}_{th_vk}_thumb",
+                                    "pid": th_pid,
+                                    "v_key": th_vk,
+                                    "next_retry_at": now_th2 + 45.0,
+                                })
+                            with STATE_LOCK:
+                                THUMB_FUTURES_BY_KEY.pop((th_pid, th_vk), None)
+                            return {"ok": False, "deferred": True, "error": "account_cooling"}
+                with _ACC_LOCKS_GUARD:
+                    now_g = time.time()
+                    slot_g = max(now_g, float(_GLOBAL_LAST_GEN_RPC_TS[0] or 0.0) + 5.5)
+                    _GLOBAL_LAST_GEN_RPC_TS[0] = slot_g
+                    wait_g = max(0.0, slot_g - now_g)
+                if wait_g > 0.05:
+                    stop_workers.wait(wait_g)
+                try:
+                    res = _esm.generate_thumbnail_for_variant(
+                        pid=th_pid,
+                        vkey=th_vk,
+                        provider=cfg.get("thumbnail_provider", "google_flow"),
+                        inject_01s=bool(cfg.get("auto_inject_thumbnail_01s", True)),
+                        add_text_badge=False,
+                        preferred_profile=th_prof,
+                    ) if _esm else {"ok": False, "error": "Thumbnail engine unavailable"}
+                finally:
+                    with _ACC_LOCKS_GUARD:
+                        _GLOBAL_LAST_GEN_RPC_TS[0] = max(float(_GLOBAL_LAST_GEN_RPC_TS[0] or 0.0), time.time())
+                if res.get("ok"):
+                    print(f"🖼️ Thumbnail AI saved ({th_prof}): {res.get('thumbnail_path')}", flush=True)
+                    safe_sync_ui()
+                else:
+                    err_th = str(res.get("error") or "")
+                    print(f"⚠️ Thumbnail AI failed ({th_pid}/{th_vk} | {th_prof}): {err_th}", flush=True)
+                    if _classify_mt_err(err_th) in ("rate_limit", "captcha_score"):
+                        _mark_unhealthy(th_prof, err_th, cooldown_sec=15.0)
+                return res
 
         def _dispatch_side_tasks():
             """Dispatch non-blocking AI thumbnails and Google Vids tasks immediately without blocking Flow workers."""
@@ -2601,7 +2832,15 @@ def main():
                 now_q = time.time()
                 keep_q = []
                 avail_th_profs = [a["profile_name"] for a in account_cookie_pool if a["profile_name"] not in quota_exhausted_accounts] or [PROF_NAME]
-                healthy_th_profs = [p for p in avail_th_profs if not _is_prof_cooling(p, now_q)]
+                any_th_cooling = any(
+                    _is_prof_cooling(p, now_q) or int(rate_limit_streak.get(p, 0) or 0) > 0
+                    for p in avail_th_profs
+                )
+                healthy_th_profs = (
+                    []
+                    if (any_th_cooling or consec_tmt_global[0] > 0)
+                    else [p for p in avail_th_profs if not _is_prof_cooling(p, now_q) and int(rate_limit_streak.get(p, 0) or 0) == 0]
+                )
                 for q_it in pending_queue:
                     q_type = q_it.get("type")
                     if float(q_it.get("next_retry_at", 0.0) or 0.0) > now_q:
@@ -2611,7 +2850,7 @@ def main():
                         if quota_all_exhausted[0]:
                             continue
                         if not healthy_th_profs:
-                            q_it["next_retry_at"] = now_q + 8.0
+                            q_it["next_retry_at"] = now_q + 30.0
                             keep_q.append(q_it)
                             continue
                         dispatched.append(("thumb", q_it, list(healthy_th_profs)))
@@ -2671,8 +2910,17 @@ def main():
             if os.path.exists(out_thumb_th) and os.path.getsize(out_thumb_th) > 10000:
                 return
             with QUEUE_LOCK:
+                now_th = time.time()
                 avail_th = [a["profile_name"] for a in account_cookie_pool if a["profile_name"] not in quota_exhausted_accounts] or [PROF_NAME]
-                healthy_th = [p for p in avail_th if not _is_prof_cooling(p, time.time())]
+                any_th_cooling = any(
+                    _is_prof_cooling(p, now_th) or int(rate_limit_streak.get(p, 0) or 0) > 0
+                    for p in avail_th
+                )
+                healthy_th = (
+                    []
+                    if (any_th_cooling or consec_tmt_global[0] > 0)
+                    else [p for p in avail_th if not _is_prof_cooling(p, now_th) and int(rate_limit_streak.get(p, 0) or 0) == 0]
+                )
                 if not healthy_th:
                     already_queued_th = any(
                         q.get("type") == "thumb_img" and q.get("pid") == pid_th and q.get("v_key") == v_k
@@ -2684,7 +2932,7 @@ def main():
                             "key": f"{pid_th}_{v_k}_thumb",
                             "pid": pid_th,
                             "v_key": v_k,
-                            "next_retry_at": time.time() + 10.0,
+                            "next_retry_at": now_th + 30.0,
                         })
                     return
             with STATE_LOCK:
@@ -2704,8 +2952,8 @@ def main():
                 last_acc_t = acc_last_submit_ts.get(prof_name.lower(), 0.0)
                 if last_acc_t > 0.0 and (now_q - last_acc_t) < SUBMIT_DELAY_SEC:
                     return None
-                # Single-probe recovery: if account is in [8] streak >= 2, allow only 1 worker to probe until healthy
-                if int(rate_limit_streak.get(prof_name, 0) or 0) >= 2 and any(
+                # Single-probe recovery: if account is in [8] streak >= 1, allow only 1 worker to probe until healthy
+                if int(rate_limit_streak.get(prof_name, 0) or 0) >= 1 and any(
                     tk_s.get("_sub_prof") == prof_name for tk_s in in_submit_tasks.values()
                 ):
                     return None
@@ -2761,11 +3009,13 @@ def main():
                     if float(q_it.get("next_retry_at", 0.0) or 0.0) > now_q:
                         continue
                     if q_type == "upsample_1080p":
+                        if float(upsample_cool_until.get(prof_name, 0.0) or 0.0) > now_q:
+                            continue
                         owner_p = str(q_it.get("preferred_account") or q_it.get("owner_account") or primary_prof_name).strip()
                         if owner_p in active_worker_profiles and owner_p != prof_name:
                             continue
                         if active_up_cnt < max(UPSCALE_DL_WORKERS, 24):
-                            if int(q_it.get("retries", 0) or 0) == 0 or acc_gen_cnt >= MAX_INFLIGHT_PER_ACC:
+                            if int(q_it.get("retries", 0) or 0) <= 5 or acc_gen_cnt >= MAX_INFLIGHT_PER_ACC:
                                 if tier0_idx is None:
                                     tier0_idx = idx_q
                                     break
@@ -2911,9 +3161,13 @@ def main():
                                             "ref_image_uuid": uuid_2k,
                                             "ref_image_path": t["out_file"],
                                             "style": t.get("style", ""),
+                                            "owner_account": prof_name,
+                                            "owner_project_id": eff_proj_id,
                                         }
                                     elif v_key in refs_state.get("variants", {}):
                                         refs_state["variants"][v_key]["ref_image_uuid"] = uuid_2k
+                                        refs_state["variants"][v_key]["owner_account"] = prof_name
+                                        refs_state["variants"][v_key]["owner_project_id"] = eff_proj_id
                                 save_prod_state(pdir, state, refs_state)
                                 with QUEUE_LOCK:
                                     if eff_ref_uuid and u_id_ref:
@@ -2985,7 +3239,7 @@ def main():
                     t["char_id"] = eff_char_id_acc
                     if not eff_char_id_acc and not t.get("pov_only"):
                         c_photo_uuid = ensure_char_photo_uuid(
-                            pid, pdir, state, refs_state, base_char, eff_proj_id, pg=pg, wiz=wiz, cur_acc=prof_name
+                            pid, pdir, state, refs_state, base_char, eff_proj_id, pg=pg, wiz=wiz, cur_acc=prof_name, force_reupload=need_reup_ref
                         )
                         if c_photo_uuid:
                             t["prod_uuids"] = [c_photo_uuid, u_id]
@@ -3009,10 +3263,29 @@ def main():
                         t["preferred_account"] = prof_name
                         with QUEUE_LOCK:
                             inflight_tasks[t["key"]] = t
+                            upsample_rl_streak[prof_name] = 0
                         _clear_task_scene_error(t)
                         _mark_acc_healthy(prof_name)
                         write_pipeline_heartbeat(f"🖼️ [{pid} | {v_key.upper()}] Đang tạo ảnh Ref Nano Banana 2.1 ({prof_name})...", is_running=True)
                     else:
+                        err_sub_s = str(err_sub or "")
+                        err_sub_up = err_sub_s.upper()
+                        if "[5]" in err_sub_s or "NOT_FOUND" in err_sub_up or "INVALID_ARGUMENT" in err_sub_up:
+                            t["_need_ref_reupload"] = True
+                            prod_abs_k = os.path.abspath(t["primary_prod_img"]) if t.get("primary_prod_img") else ""
+                            dedup_evict_k = (pid, eff_proj_id, prod_abs_k or base_char)
+                            with STATE_LOCK:
+                                uploaded_char_by_acc.get(prof_name, {}).pop((eff_proj_id, base_char), None)
+                                refs_state.get("uploaded_char_refs_by_account", {}).get(prof_name, {}).pop(f"{eff_proj_id}:{base_char}", None)
+                                refs_state.get("uploaded_char_refs", {}).pop(base_char, None)
+                                acc_pmap = uploaded_prod_by_acc.get(prof_name, {})
+                                acc_pmap.pop((pid, eff_proj_id, base_char), None)
+                                if prod_abs_k:
+                                    acc_pmap.pop((pid, eff_proj_id, prod_abs_k), None)
+                                refs_state.get("uploaded_prod_refs_by_account", {}).get(prof_name, {}).pop(f"{eff_proj_id}:{base_char}", None)
+                                fresh_prod_uploads.discard((prof_name, dedup_evict_k))
+                            save_prod_state(pdir, state, refs_state)
+                            print(f"🧹 [{pid} | {v_key} REF | {prof_name}] Evicted stale char/prod UUIDs after {err_sub_s[:60]} -> will re-upload cleanly", flush=True)
                         print(f"⚠️ [{pid} | {v_key} REF | {prof_name}] ogiZ0b submit failed ({err_sub}) (retry {t['retries'] + 1}/12)...", flush=True)
                         _schedule_mt_retry(t, err_sub, max_retries_cap=12, front=True)
                         _handle_task_failure_switch(t["project_id"], prof_name, err_sub)
@@ -3046,6 +3319,7 @@ def main():
                         save_prod_state(pdir, state)
                         with QUEUE_LOCK:
                             inflight_tasks[t["key"]] = t
+                            upsample_rl_streak[prof_name] = 0
                         _clear_task_scene_error(t)
                         _mark_acc_healthy(prof_name)
                         write_pipeline_heartbeat(f"✨ [{pid} | {sc_id}] Đang Upsample 1080p ({prof_name})...", is_running=True)
@@ -3098,6 +3372,25 @@ def main():
                             prefer_profile=t.get("preferred_account"),
                             rotate_next=False,
                         )
+                        if _classify_mt_err(err) == "rate_limit":
+                            with QUEUE_LOCK:
+                                rl_end = float(rate_limit_until.get(prof_name, 0.0) or 0.0)
+                                u_st = int(upsample_rl_streak.get(prof_name, 0) or 0) + 1
+                                upsample_rl_streak[prof_name] = u_st
+                                if u_st >= 2:
+                                    up_cd = max(
+                                        upsample_cool_until.get(prof_name, 0.0),
+                                        rl_end + 180.0,
+                                        time.time() + 180.0,
+                                    )
+                                else:
+                                    up_cd = max(
+                                        upsample_cool_until.get(prof_name, 0.0),
+                                        rl_end + 35.0,
+                                        time.time() + 45.0,
+                                    )
+                                upsample_cool_until[prof_name] = up_cd
+                                upsample_fail_cool_until[prof_name] = max(upsample_fail_cool_until.get(prof_name, 0.0), up_cd)
 
                 else:
                     sc_id = t["sc"]["id"]
@@ -3131,11 +3424,12 @@ def main():
                                 )
                                 if ok_r and new_ref_u:
                                     t["ref_uuid"] = new_ref_u
-                                    if prof_name == primary_prof_name:
-                                        with STATE_LOCK:
-                                            state["uploaded_refs"][os.path.basename(ref_img_local)] = new_ref_u
-                                            if v_key in refs_state.get("variants", {}):
-                                                refs_state["variants"][v_key]["ref_image_uuid"] = new_ref_u
+                                    with STATE_LOCK:
+                                        state["uploaded_refs"][os.path.basename(ref_img_local)] = new_ref_u
+                                        if v_key in refs_state.get("variants", {}):
+                                            refs_state["variants"][v_key]["ref_image_uuid"] = new_ref_u
+                                            refs_state["variants"][v_key]["owner_account"] = prof_name
+                                            refs_state["variants"][v_key]["owner_project_id"] = eff_proj_id
                                     time.sleep(1.2)
                             new_prod_u = ensure_single_prod_uuid(
                                 pid,
@@ -3253,7 +3547,7 @@ def main():
         for _pid_ff, _pdir_ff, _vkey_ff, _sc_ff in initial_ffmpeg_checks:
             check_and_queue_ffmpeg(ffmpeg_pool, ffmpeg_futures, _pid_ff, _pdir_ff, _vkey_ff, _sc_ff)
 
-        workers_per_acc = 2 if _EXT_BRIDGE_BOX[0] is not None else 1
+        workers_per_acc = 1 if len(active_worker_profiles) >= 2 else (2 if _EXT_BRIDGE_BOX[0] is not None else 1)
         worker_slot_pairs = [
             (_wp, _sidx) for _sidx in range(workers_per_acc) for _wp in active_worker_profiles
         ]
@@ -3264,6 +3558,28 @@ def main():
         cancelled_pids_file = os.path.join(ffp_dir_coord, "cancelled_batch_pids.json")
         active_runner_file = os.path.join(ffp_dir_coord, "active_mt_runner.json")
         last_coord_check_ts = [0.0]
+
+        def _acc_cookie_paths(ent_ck: dict) -> list:
+            p_ck = str(ent_ck.get("profile_name") or "").strip()
+            return [
+                fp for fp in (
+                    ent_ck.get("cookie_file") or "",
+                    os.path.join(WS_DIR, "data", "google_flow_grok", "cookies", f"{p_ck}.json"),
+                    os.path.join(WS_DIR, "cookies", f"{p_ck}.json"),
+                )
+                if fp and os.path.isfile(fp)
+            ]
+
+        def _latest_acc_cookie_mtime(ent_ck: dict) -> float:
+            mtimes = []
+            for fp in _acc_cookie_paths(ent_ck):
+                try:
+                    mtimes.append(os.path.getmtime(fp))
+                except OSError:
+                    pass
+            return max(mtimes) if mtimes else 0.0
+
+        acc_cookie_mtimes = {e["profile_name"]: _latest_acc_cookie_mtime(e) for e in account_cookie_pool}
 
         def _sync_dynamic_batch_controls():
             now_c = time.time()
@@ -3313,6 +3629,66 @@ def main():
                                 _enqueue_single_product(s_np)
                 except Exception:
                     pass
+            # 2b) Hot-re-enqueue retried scenes/products when user clicks Re-try
+            pending_retry_file = os.path.join(ffp_dir_coord, "pending_retry_pids.json")
+            if os.path.isfile(pending_retry_file):
+                try:
+                    retry_list = json.load(open(pending_retry_file, "r", encoding="utf-8"))
+                    if isinstance(retry_list, list) and retry_list:
+                        gvt.atomic_write_json(pending_retry_file, [])
+                        for r_pid in retry_list:
+                            s_rp = str(r_pid or "").strip()
+                            if not s_rp:
+                                continue
+                            if s_rp in only_pids:
+                                print(f"🔄 [{s_rp}] Nạp lại các cảnh vừa Re-try vào luồng Đa Tài Khoản đang chạy!", flush=True)
+                                _enqueue_single_product(s_rp, re_enqueue_existing=True)
+                            else:
+                                print(f"➕ [{s_rp}] Tự động nạp nóng sản phẩm vừa Re-try vào luồng Đa Tài Khoản!", flush=True)
+                                only_pids.append(s_rp)
+                                _enqueue_single_product(s_rp)
+                except Exception:
+                    pass
+            # 3) Hot-reload fresh cookie files on disk so recovered accounts re-enter immediately
+            for ent_ck in account_cookie_pool:
+                p_ck = str(ent_ck.get("profile_name") or "").strip()
+                if not p_ck:
+                    continue
+                cur_mt = _latest_acc_cookie_mtime(ent_ck)
+                if cur_mt <= float(acc_cookie_mtimes.get(p_ck, 0.0) or 0.0) + 0.5:
+                    continue
+                acc_cookie_mtimes[p_ck] = cur_mt
+                cands_ck = sorted(_acc_cookie_paths(ent_ck), key=lambda p: os.path.getmtime(p), reverse=True)
+                fresh_clean = []
+                for fp_ck in cands_ck:
+                    try:
+                        with open(fp_ck, "r", encoding="utf-8") as fh_ck:
+                            raw_ck = json.load(fh_ck)
+                        lst_ck = raw_ck.get("cookies", raw_ck) if isinstance(raw_ck, dict) else raw_ck
+                        if isinstance(lst_ck, list):
+                            clean_r = [c for c in lst_ck if isinstance(c, dict) and "GRECAPTCHA" not in str(c.get("name", "")).upper()]
+                            if any(c.get("name") in ("SID", "__Secure-1PSID", "OSID") and c.get("value") for c in clean_r):
+                                fresh_clean = clean_r
+                                break
+                    except Exception:
+                        pass
+                if not fresh_clean:
+                    continue
+                ent_ck["clean_cookies"] = fresh_clean
+                was_quarantined = False
+                with QUEUE_LOCK:
+                    has_rl = float(rate_limit_until.get(p_ck, 0.0) or 0.0) > now_c
+                    was_quarantined = (p_ck in unhealthy_accounts and not has_rl) or bool(auth_fail_counts.get(p_ck))
+                    auth_fail_counts.pop(p_ck, None)
+                    if not has_rl:
+                        unhealthy_accounts.pop(p_ck, None)
+                if not has_rl and hasattr(gvt, "clear_flow_account_cooldown"):
+                    try:
+                        gvt.clear_flow_account_cooldown(p_ck)
+                    except Exception:
+                        pass
+                if was_quarantined:
+                    print(f"🔄 [Hot-Reload Cookie] Phát hiện cookie mới cho '{p_ck}' -> tự động gỡ cách ly & bật chạy song song ngay!", flush=True)
 
         loop_start = time.time()
         while True:
@@ -3359,7 +3735,11 @@ def main():
                     return "failed_vids", None
                 tk_acc = str(tk.get("account_name") or tk.get("preferred_account") or primary_prof_name).strip()
                 st_acc = acc_contexts.get(tk_acc)
-                if not tk.get("wiz") and st_acc:
+                if st_acc and (
+                    not tk.get("wiz")
+                    or (st_acc.get("wiz", {}).get("at") and st_acc["wiz"].get("at") != (tk.get("wiz") or {}).get("at"))
+                    or (st_acc.get("cookie_hdr") and st_acc["cookie_hdr"] != tk.get("cookie_hdr"))
+                ):
                     tk["wiz"] = st_acc["wiz"]
                     tk["cookie_hdr"] = st_acc["cookie_hdr"]
                     tk["dl_headers"] = dict(st_acc["dl_headers"])
@@ -3421,9 +3801,11 @@ def main():
                     _clear_task_scene_error(t)
                     print(f"📥 [{pid} | {sc_id}] Downloaded 1080p MP4 ({nbytes//1024} KB in {elapsed}s)!", flush=True)
                     done_acc = t.get("account_name") or primary_prof_name
-                    _mark_acc_healthy(done_acc)
                     with QUEUE_LOCK:
                         inflight_tasks.pop(t_key, None)
+                        has_active_rl = float(rate_limit_until.get(done_acc, 0.0) or 0.0) > time.time()
+                    if not has_active_rl:
+                        _mark_acc_healthy(done_acc)
                     _maybe_queue_variant_thumb(pid, v_key, pref_acc=done_acc)
                     write_pipeline_heartbeat(f"📥 [{pid} | {sc_id}] Tải xong cảnh 1080p ({nbytes//1024} KB)!", is_running=True)
                     safe_sync_ui()
@@ -3442,6 +3824,92 @@ def main():
                     t.pop("_vids_future", None)
                     fail_acc = t.get("account_name") or primary_prof_name
                     fail_kind = _classify_mt_err(res_state)
+                    if t.get("stage") == "base_720p" and t.get("media_uuid"):
+                        if fail_kind == "account_auth":
+                            st_rf7 = acc_contexts.get(fail_acc)
+                            synced_7 = bool(
+                                st_rf7
+                                and (
+                                    (st_rf7.get("wiz", {}).get("at") and st_rf7["wiz"].get("at") != (t.get("wiz") or {}).get("at"))
+                                    or (st_rf7.get("cookie_hdr") and st_rf7["cookie_hdr"] != t.get("cookie_hdr"))
+                                )
+                            )
+                            if not synced_7 and not t.get("_auth_poll_refreshed"):
+                                try:
+                                    st_rf7 = _open_single_acc_context(
+                                        fail_acc,
+                                        project_id_hint=t.get("project_id") or _resolve_default_flow_pid(fail_acc),
+                                        force_reopen=True,
+                                    )
+                                except Exception:
+                                    st_rf7 = None
+                            if st_rf7 and st_rf7.get("wiz", {}).get("at") and (
+                                st_rf7["wiz"].get("at") != (t.get("wiz") or {}).get("at")
+                                or st_rf7.get("cookie_hdr") != t.get("cookie_hdr")
+                            ):
+                                t["wiz"] = st_rf7["wiz"]
+                                t["cookie_hdr"] = st_rf7["cookie_hdr"]
+                                t["dl_headers"] = dict(st_rf7["dl_headers"])
+                                t["_http401_cnt"] = 0
+                                t["_auth_poll_refreshed"] = True
+                                with QUEUE_LOCK:
+                                    auth_fail_counts.pop(fail_acc, None)
+                                    if float(rate_limit_until.get(fail_acc, 0.0) or 0.0) <= time.time():
+                                        unhealthy_accounts.pop(fail_acc, None)
+                                    inflight_tasks[t_key] = t
+                                print(f"🔄 [{pid} | {sc_id}] Làm mới phiên {fail_acc} thành công -> tiếp tục poll 720p!", flush=True)
+                                continue
+                            _mark_unhealthy(fail_acc, res_state)
+                        elif len(account_cookie_pool) > 1 and fail_kind in ("account_quota", "rate_limit"):
+                            _mark_unhealthy(fail_acc, res_state)
+                        if "rpc_err:[5]" in str(res_state or "") and t.get("_resumed_from_state"):
+                            tried_res7 = t.setdefault("_tried_resume_accs", [])
+                            if fail_acc not in tried_res7:
+                                tried_res7.append(fail_acc)
+                            alt_res7 = [a["profile_name"] for a in account_cookie_pool if a["profile_name"] not in tried_res7]
+                            if alt_res7:
+                                nxt_res7 = alt_res7[0]
+                                st_nxt7 = acc_contexts.get(nxt_res7)
+                                t["account_name"] = nxt_res7
+                                t["preferred_account"] = nxt_res7
+                                t["_rpc5_cnt"] = 0
+                                t["_http400_cnt"] = 0
+                                t["submitted_at"] = time.time()
+                                t.pop("wiz", None)
+                                t.pop("cookie_hdr", None)
+                                t.pop("dl_headers", None)
+                                t["project_id"] = (st_nxt7 or {}).get("project_id") or _resolve_default_flow_pid(nxt_res7) or t["project_id"]
+                                with QUEUE_LOCK:
+                                    inflight_tasks[t_key] = t
+                                print(f"🔁 [{pid} | {sc_id}] Base 720p rpc_err:[5] trên {fail_acc} -> thử poll trên {nxt_res7} (0 credits)...", flush=True)
+                                continue
+                            t["type"] = "vid_scene"
+                            t["stage"] = "base_720p"
+                            t["media_uuid"] = None
+                            t["account_name"] = None
+                            t["preferred_account"] = None
+                            t.pop("_resumed_from_state", None)
+                            t.pop("_tried_resume_accs", None)
+                            t.pop("wiz", None)
+                            t.pop("cookie_hdr", None)
+                            t.pop("dl_headers", None)
+                            t["_rpc5_cnt"] = 0
+                            with STATE_LOCK:
+                                state.get("scene_uuids", {}).pop(sc_id, None)
+                                if isinstance(state.get("scene_accounts"), dict):
+                                    state["scene_accounts"].pop(sc_id, None)
+                                state.setdefault("rpc5_retried", {})[sc_id] = True
+                            _clear_task_scene_error(t)
+                            save_prod_state(pdir, state)
+                            print(f"♻️ [{pid} | {sc_id}] UUID cũ báo rpc_err:[5] trên mọi tài khoản đang bật -> xoá mã chết & xếp hàng render lại!", flush=True)
+                            _schedule_mt_retry(t, res_state, max_retries_cap=12, front=False)
+                            continue
+                        # The provider accepted this render. A polling error does not
+                        # prove it failed, so retain the UUID and do not resubmit it.
+                        _record_task_scene_error(t, f"Không lấy được kết quả cảnh đã gửi: {res_state}; giữ mã render để kiểm tra.", terminal=True)
+                        mzza_dbg = f" | mzza_got_uid={t.get('_mzza_got_server_uuid')} inner={t.get('_mzza_inner_preview')}" if t.get("_mzza_inner_preview") else ""
+                        print(f"⏸️ [{pid} | {sc_id}] Không lấy được kết quả ({res_state}); giữ mã render, không gửi lại.{mzza_dbg}", flush=True)
+                        continue
                     if fail_kind == "account_auth" or (len(account_cookie_pool) > 1 and fail_kind in ("account_quota", "rate_limit")):
                         _mark_unhealthy(fail_acc, res_state)
                     if t.get("stage") == "ref_img_poll":
@@ -3453,6 +3921,50 @@ def main():
                     elif t.get("stage") == "upsample_1080p":
                         if not t.get("base_video_uuid") and t.get("media_uuid"):
                             t["base_video_uuid"] = str(t["media_uuid"]).removesuffix("_upsampled")
+                        if fail_kind == "account_auth":
+                            st_rf_acc = acc_contexts.get(fail_acc)
+                            synced_existing = bool(
+                                st_rf_acc
+                                and (
+                                    (st_rf_acc.get("wiz", {}).get("at") and st_rf_acc["wiz"].get("at") != (t.get("wiz") or {}).get("at"))
+                                    or (st_rf_acc.get("cookie_hdr") and st_rf_acc["cookie_hdr"] != t.get("cookie_hdr"))
+                                )
+                            )
+                            if not synced_existing and int(auth_fail_counts.get(fail_acc, 0) or 0) < 2:
+                                try:
+                                    st_rf_acc = _open_single_acc_context(
+                                        fail_acc,
+                                        project_id_hint=t.get("project_id") or _resolve_default_flow_pid(fail_acc),
+                                        force_reopen=True,
+                                    )
+                                except Exception:
+                                    st_rf_acc = None
+                            if st_rf_acc and st_rf_acc.get("wiz", {}).get("at") and (
+                                st_rf_acc["wiz"].get("at") != (t.get("wiz") or {}).get("at")
+                                or st_rf_acc.get("cookie_hdr") != t.get("cookie_hdr")
+                            ):
+                                t["wiz"] = st_rf_acc["wiz"]
+                                t["cookie_hdr"] = st_rf_acc["cookie_hdr"]
+                                t["dl_headers"] = dict(st_rf_acc["dl_headers"])
+                                t["_http401_cnt"] = 0
+                                auth_fail_counts.pop(fail_acc, None)
+                                with QUEUE_LOCK:
+                                    inflight_tasks[t_key] = t
+                                print(f"🔄 [{pid} | {sc_id}] Làm mới phiên {fail_acc} thành công -> tiếp tục poll 1080p!", flush=True)
+                                continue
+                            if os.path.exists(t["out_mp4"] + ".720p.tmp"):
+                                shutil.move(t["out_mp4"] + ".720p.tmp", t["out_mp4"])
+                                print(f"⚠️ [{pid} | {sc_id}] Phiên {fail_acc} hết hạn ({res_state}) -> dùng ngay bản 720p đã tải để không nghẽn FFmpeg!", flush=True)
+                                safe_sync_ui()
+                                check_and_queue_ffmpeg(
+                                    ffmpeg_pool,
+                                    ffmpeg_futures,
+                                    pid,
+                                    pdir,
+                                    t["v_key"],
+                                    prompts_data["videos"][t["v_key"]]["scenes"],
+                                )
+                                continue
                         if "rpc_err:[5]" in str(res_state or ""):
                             if t.get("_resumed_from_state") and t.get("media_uuid"):
                                 tried_res = t.setdefault("_tried_resume_accs", [])
@@ -3500,18 +4012,8 @@ def main():
                                     prompts_data["videos"][t["v_key"]]["scenes"],
                                 )
                                 continue
-                            print(f"🔁 [{pid} | {sc_id}] 1080p Upsample rpc_err:[5] không tìm thấy bản 720p gốc -> render lại cảnh.", flush=True)
-                            t["type"] = "vid_scene"
-                            t["stage"] = "base_720p"
-                            t["media_uuid"] = None
-                            t["base_video_uuid"] = None
-                            t["retries"] = 0
-                            t.pop("preferred_account", None)
-                            with STATE_LOCK:
-                                state["scene_uuids"].pop(sc_id, None)
-                                (state.get("scene_accounts") or {}).pop(sc_id, None)
-                            save_prod_state(pdir, state)
-                            _schedule_mt_retry(t, res_state, max_retries_cap=12, front=False)
+                            _record_task_scene_error(t, f"Không lấy được bản 1080p ({res_state}); giữ mã render để kiểm tra.", terminal=True)
+                            print(f"⏸️ [{pid} | {sc_id}] Không tìm thấy bản 720p gốc; giữ mã render, không gửi lại.", flush=True)
                             continue
                         t["type"] = "upsample_1080p"
                         t["media_uuid"] = None
@@ -3651,8 +4153,8 @@ def main():
         done_v_e = sum(
             1
             for vk_e in vids_e
-            if os.path.isfile(os.path.join(WS_DIR, "final_videos", get_final_video_filename(pid_end, vk_e)))
-            and os.path.getsize(os.path.join(WS_DIR, "final_videos", get_final_video_filename(pid_end, vk_e))) > 50000
+            if os.path.isfile(os.path.join(FINAL_VIDEOS_DIR, get_final_video_filename(pid_end, vk_e)))
+            and os.path.getsize(os.path.join(FINAL_VIDEOS_DIR, get_final_video_filename(pid_end, vk_e))) > 50000
         )
         sc_errs_e = st_end.get("scene_errors") if isinstance(st_end.get("scene_errors"), dict) else {}
         fail_n_e = len(sc_errs_e)

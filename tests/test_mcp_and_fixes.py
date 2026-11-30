@@ -174,6 +174,9 @@ class TestPart2StudioRetryAndDeleteUnfinished(unittest.TestCase):
                     {
                         "scene_errors": {"v1_s2": "timeout", "v1_s3": "keep"},
                         "submitted": {"v1_s2": {"job": 1}},
+                        "scene_uuids": {"v1_s2": "dead_uuid_s2", "v1_s3": "keep_uuid_s3"},
+                        "scene_accounts": {"v1_s2": "flow_acc_6", "v1_s3": "flow_acc_7"},
+                        "failed_scenes": ["v1_s2", "v1_s3"],
                         "built_finals": ["v1", "v2"],
                     }
                 ),
@@ -181,6 +184,7 @@ class TestPart2StudioRetryAndDeleteUnfinished(unittest.TestCase):
             )
 
             with (
+                mock.patch.object(server, "SKILL_DIR", tmp_path),
                 mock.patch.object(server.core, "PROJECTS_DIR", tmp_path / "projects"),
                 mock.patch.object(server, "FINAL_VIDEOS_DIR", finals_dir),
                 mock.patch.object(server, "ensure_captcha_solver_window_if_needed"),
@@ -196,9 +200,73 @@ class TestPart2StudioRetryAndDeleteUnfinished(unittest.TestCase):
             self.assertNotIn("v1_s2", st["scene_errors"])
             self.assertIn("v1_s3", st["scene_errors"])
             self.assertNotIn("v1_s2", st["submitted"])
+            self.assertNotIn("v1_s2", st["scene_uuids"])
+            self.assertEqual(st["scene_uuids"].get("v1_s3"), "keep_uuid_s3")
+            self.assertNotIn("v1_s2", st["scene_accounts"])
+            self.assertEqual(st["scene_accounts"].get("v1_s3"), "flow_acc_7")
+            self.assertNotIn("v1_s2", st["failed_scenes"])
+            self.assertIn("v1_s3", st["failed_scenes"])
             self.assertNotIn("v1", st["built_finals"])
             self.assertIn("v2", st["built_finals"])
+            retry_file = tmp_path / "flow_final_pipeline" / "pending_retry_pids.json"
+            self.assertTrue(retry_file.is_file())
+            self.assertEqual(json.loads(retry_file.read_text(encoding="utf-8")), ["999001"])
             m_spawn.assert_called_once_with(["999001"])
+
+    def test_retry_project_scene_variant_preserves_done_and_tmp_uuids(self):
+        import server
+
+        server._ensure_latest_sws()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj_dir = tmp_path / "projects" / "999002"
+            finals_dir = tmp_path / "final_videos"
+            proj_dir.mkdir(parents=True, exist_ok=True)
+            finals_dir.mkdir(parents=True, exist_ok=True)
+
+            (proj_dir / "prompts.json").write_text(json.dumps({"v1": {}}), encoding="utf-8")
+            (proj_dir / "v1_s1.mp4").write_bytes(b"a" * 60000)
+            (proj_dir / "v1_s2.mp4.720p.tmp").write_bytes(b"b" * 60000)
+            (proj_dir / "flow_state.json").write_text(
+                json.dumps(
+                    {
+                        "scene_errors": {"v1_s3": "rpc_err:[5]"},
+                        "scene_uuids": {
+                            "v1_s1": "done_uuid_s1_upsampled",
+                            "v1_s2": "tmp_uuid_s2",
+                            "v1_s3": "dead_uuid_s3",
+                        },
+                        "scene_accounts": {
+                            "v1_s1": "flow_acc_6",
+                            "v1_s2": "flow_acc_6",
+                            "v1_s3": "flow_acc_7",
+                        },
+                        "failed_scenes": ["v1_s3"],
+                        "built_finals": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with (
+                mock.patch.object(server, "SKILL_DIR", tmp_path),
+                mock.patch.object(server.core, "PROJECTS_DIR", tmp_path / "projects"),
+                mock.patch.object(server, "FINAL_VIDEOS_DIR", finals_dir),
+                mock.patch.object(server, "ensure_captcha_solver_window_if_needed"),
+                mock.patch.object(server, "sync_web_ui"),
+                mock.patch.object(server._pcb, "enqueue_or_spawn_mt_pipeline", return_value=(12345, "spawned")) as m_spawn,
+            ):
+                res = server.retry_project_scene({"project_id": "999002", "vkey": "v1"})
+
+            self.assertTrue(res.get("ok"), msg=str(res))
+            st = json.loads((proj_dir / "flow_state.json").read_text(encoding="utf-8"))
+            self.assertEqual(st["scene_uuids"].get("v1_s1"), "done_uuid_s1_upsampled")
+            self.assertEqual(st["scene_uuids"].get("v1_s2"), "tmp_uuid_s2")
+            self.assertNotIn("v1_s3", st["scene_uuids"])
+            self.assertNotIn("v1_s3", st["scene_accounts"])
+            self.assertEqual(st["failed_scenes"], [])
+            m_spawn.assert_called_once_with(["999002"])
 
     def test_retry_project_scene_transform_unlinks_scene_and_resumes(self):
         import server

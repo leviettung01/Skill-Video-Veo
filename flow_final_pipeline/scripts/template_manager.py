@@ -25,9 +25,17 @@ import zipfile
 import importlib.util
 from pathlib import Path
 
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+try:
+    import storage_paths as _sp
+except Exception:
+    _sp = None
+
 WS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TEMPLATE_ROOT_DIR = os.path.join(WS_DIR, "Template")
-PROJECTS_DIR = os.path.join(WS_DIR, "projects")
+PROJECTS_DIR = _sp.get_projects_dir() if _sp is not None else os.path.join(WS_DIR, "projects")
 VOICES_CHARS_PATH = os.path.join(WS_DIR, "flow_final_pipeline", "voices_and_characters.json")
 
 RESERVED_SUBFOLDERS = {
