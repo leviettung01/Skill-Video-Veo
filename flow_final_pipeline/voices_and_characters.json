@@ -318,7 +318,7 @@
       "name": "Giọng Miền Bắc (Hà Nội) (v11_nam_bac_trung_nien_suc_khoe)",
       "voice_id": "96532603-b278-4706-bd35-735c3a9c9d82",
       "flow_slug": "sadaltager",
-      "gender": "female",
+      "gender": "male",
       "region": "north",
       "region_label": "Miền Bắc (Hà Nội)",
       "tone_style": "trustworthy_expert",
@@ -376,6 +376,37 @@
         "TikTok Affiliate"
       ],
       "description": "Giọng Nữ Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
+    },
+    "v13_nam_bac_nang_luong_fenrir": {
+      "key": "v13_nam_bac_nang_luong_fenrir",
+      "name": "Nam Bắc Đời Thường Năng Lượng (Fenrir)",
+      "voice_id": "097b403e-386f-41ab-811c-1305e623987e",
+      "flow_slug": "fenrir",
+      "gender": "male",
+      "region": "north",
+      "region_label": "Miền Bắc (Hà Nội)",
+      "tone_style": "energetic_sale",
+      "tone_label": "🔥 Năng lượng cao • Chốt Sale",
+      "speed_wpm": "42-46 từ / 10s",
+      "sample_url": "https://www.gstatic.com/aitestkitchen/voices/samples/Fenrir.wav",
+      "sample_vn_file": "voice_samples/v13_nam_bac_nang_luong_fenrir_flow.mp3",
+      "sample_dialogue_vn": "Em đố các bác đêm còn nghe tiếng sụt sịt đấy, bôi kem này không êm cứ đến tận nơi vả thẳng mặt em thoải mái nhá!",
+      "flow_synced": true,
+      "owner_profile": "flow_acc_8",
+      "account_voice_ids": {
+        "flow_acc_8": "097b403e-386f-41ab-811c-1305e623987e"
+      },
+      "voice_prompt_en": "Vietnamese male everyday reviewer and neighborhood wellness advisor (around 42 years old), energetic, lively, folksy, down-to-earth, candid and relatable mid-baritone-tenor chest voice, crisp natural Northern Vietnamese (Hanoi accent) street-level conversational delivery, fast snappy speaking pace (55-62 syllables per 10 seconds) like an enthusiastic older brother chatting candidly across a home tea table, expressive punchy emphasis on colloquial words like 'nhá', 'đấy', 'luôn', 'em nói thật luôn', 'cực kỳ', 'chả đáng bao nhiêu', zero pauses between clauses. Keep the exact same energetic masculine Hanoi voice, pitch, accent, loudness, brisk speed and folksy relatable charm across every clip. No announcer voice, no slow documentary narrator tone, no robotic reading, no female resonance, no high-pitched female voice, no English accent.",
+      "dialect_markers_vn": "các bác ơi, mọi người nhé, đấy ạ, chuẩn chỉnh tận xưởng, rinh ngay",
+      "recommended_templates": [
+        "001",
+        "002"
+      ],
+      "recommended_categories": [
+        "Đa ngành hàng",
+        "TikTok Affiliate"
+      ],
+      "description": "Giọng Nam Miền Bắc (Hà Nội) — 🔥 Năng lượng cao • Chốt Sale"
     }
   },
   "characters": {
@@ -520,13 +551,13 @@
       "enabled": true,
       "videos_per_character": 1,
       "lock_voice_to_character": true,
-      "default_voice": "v11_nam_bac_trung_nien_suc_khoe",
-      "voice_id": "96532603-b278-4706-bd35-735c3a9c9d82",
-      "voice_name": "Giọng Miền Bắc (Hà Nội) (v11_nam_bac_trung_nien_suc_khoe)",
+      "default_voice": "v13_nam_bac_nang_luong_fenrir",
+      "voice_id": "097b403e-386f-41ab-811c-1305e623987e",
+      "voice_name": "Nam Bắc Đời Thường Năng Lượng (Fenrir)",
       "voice_region": "north",
-      "voice_gender": "female",
-      "voice_tone": "trustworthy_expert",
-      "voice_prompt_en": "Middle-aged Vietnamese male health and herbal wellness consultant (around 45-48 years old), warm, calm, authoritative and deeply trustworthy mid-low baritone chest voice, clear natural Northern Vietnamese (Hanoi accent) pronunciation, empathetic pharmacist and Eastern-Western wellness advisor delivery, conversational and reassuring tone as if advising family members directly across a consultation desk, steady even speaking pace (40-44 syllables per 10 seconds) with crisp Vietnamese consonants and accurate tonal contours, smooth connected prosody across sentence clauses without abrupt drops or robotic pauses. Keep the exact same middle-aged male voice, baritone pitch, Hanoi accent, loudness, speaking speed and warm consultative style across every clip. No announcer voice, no shouting, no hype flash-sale screaming, no female resonance, no high-pitched voice, no English accent, no robotic delivery.",
+      "voice_gender": "male",
+      "voice_tone": "energetic_sale",
+      "voice_prompt_en": "Vietnamese male everyday reviewer and neighborhood wellness advisor (around 42 years old), energetic, lively, folksy, down-to-earth, candid and relatable mid-baritone-tenor chest voice, crisp natural Northern Vietnamese (Hanoi accent) street-level conversational delivery, fast snappy speaking pace (55-62 syllables per 10 seconds) like an enthusiastic older brother chatting candidly across a home tea table, expressive punchy emphasis on colloquial words like 'nhá', 'đấy', 'luôn', 'em nói thật luôn', 'cực kỳ', 'chả đáng bao nhiêu', zero pauses between clauses. Keep the exact same energetic masculine Hanoi voice, pitch, accent, loudness, brisk speed and folksy relatable charm across every clip. No announcer voice, no slow documentary narrator tone, no robotic reading, no female resonance, no high-pitched female voice, no English accent.",
       "appearance_en": "trustworthy 46-year-old middle-aged Vietnamese male health and herbal wellness consultant with friendly approachable facial features, natural masculine skin texture with visible pores and realistic subtle age lines around warm dark eyes, neat side-parted short black hair, wearing a crisp light sky-blue short-sleeve collared button-down shirt, classic silver wristwatch, clean natural hands with no tattoos, seated or standing calmly behind a consultation table",
       "preferred_image_model": "nano_banana",
       "sheet_template_id": "sheet_6panel_studio",
@@ -722,6 +753,20 @@
       },
       "project_id": "071be2da-b67a-47fc-9b74-8682837cb30a",
       "description": "Giọng Nữ Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
+    },
+    {
+      "key": "v13_nam_bac_nang_luong_fenrir",
+      "voice_id": "097b403e-386f-41ab-811c-1305e623987e",
+      "name": "Nam Bắc Đời Thường Năng Lượng (Fenrir)",
+      "gender": "male",
+      "region": "north",
+      "flow_slug": "fenrir",
+      "owner_profile": "flow_acc_8",
+      "account_voice_ids": {
+        "flow_acc_8": "097b403e-386f-41ab-811c-1305e623987e"
+      },
+      "project_id": "071be2da-b67a-47fc-9b74-8682837cb30a",
+      "description": "Giọng Nam Miền Bắc (Hà Nội) — 🔥 Năng lượng cao • Chốt Sale"
     }
   ]
 }

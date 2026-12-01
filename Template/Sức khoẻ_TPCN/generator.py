@@ -182,6 +182,8 @@ HEALTH_POLICY_REPL = (
     (r"\blàm\s+con\s+chó\b", "chịu phạt tới bến"),
     (r"\băn\s+cứt\b", "chịu phạt ngay"),
     (r"\bcứt\b", "phân"),
+    (r"\b(?:toàn\s+|hàng\s+ngàn\s+|hàng\s+trăm\s+|ngàn\s+)?(?:lượt\s+mua\s+)?(?:đánh\s+giá|khen|phản\s+hồi|review)\s+(?:5|năm)\s*(?:sao|\*)\b", "khách phản hồi tích cực khen nức nở"),
+    (r"\b(?:5|năm)\s*(?:sao|\*)\b", "khen nức nở"),
     (r"\bthuốc\s+tiên\b", "dòng thảo mộc quý"),
     (r"\bthuốc\s+chữa\b", "sản phẩm hỗ trợ"),
     (r"\bchữa\s+khỏi\b", "hỗ trợ cải thiện"),
@@ -546,7 +548,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "confession_l3": "người bức bối mệt lừ chính là lúc lá gan đang kêu cứu dữ dội,",
             "skeptic_cmt": "Uống đủ loại mát gan rồi vẫn nóng rát, làm dịu được anh thưởng mày 1 tỷ!",
             "skeptic_l2": "Không cần cho em một tỷ đâu anh ơi chỉ cần lấy đúng một lọ này,",
-            "skeptic_l3": "kéo vào giỏ hàng đọc hàng ngàn đánh giá năm sao biết em nói thật,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc phản hồi khách khen nức nở là biết em nói thật,",
             "mistake_l1": "Bác nào hay bia rượu nóng trong dừng ngay việc chỉ uống nước đá",
             "mistake_l2": "hoặc pha nước ngọt giải nhiệt cho đỡ khát lúc nửa đêm đi nhé,",
             "mistake_l3": "làm vậy chỉ mát họng tức thời chứ lá gan vẫn đang quá tải,",
@@ -560,7 +562,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "ing_l2": ing_b,
             "ing_l3": "hỗ trợ chống oxy hoá êm dịu, người lớn dùng đều rất lành tính,",
             "sale_l1": "ngày uống hai viên nén, lọ sáu mươi viên dùng trọn vẹn một tháng,",
-            "sale_l2": f"ngàn khách khen năm sao, {anchor_price} nay kênh trợ giá {promo_price},",
+            "sale_l2": f"khách phản hồi khen nức nở, {anchor_price} nay trợ giá {promo_price},",
             "sale_l3": "ưu đãi có hạn ở giỏ hàng góc trái, các bác bấm săn ngay nhé.",
         }
 
@@ -581,7 +583,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "confession_l3": "không êm giấc sáng dậy khoẻ khoắn cháu đến chịu phạt thẳng mặt luôn,",
             "skeptic_cmt": "Mất ngủ 10 năm uống đủ loại lá vẫn thức trắng, ngủ ngon được chú cho mày 1 tỷ!",
             "skeptic_l2": "Không cần cho em một tỷ đâu chú ơi chỉ cần lấy đúng một hộp này,",
-            "skeptic_l3": "kéo vào giỏ hàng đọc đánh giá năm sao là biết em nói thật nhá,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc phản hồi khách khen nức nở là biết em nói thật,",
             "mistake_l1": "Cô bác khó ngủ đừng cố lướt điện thoại cho mỏi mắt rồi ngủ gật,",
             "mistake_l2": "ánh sáng xanh làm thần kinh căng cứng khiến đêm giật mình liên tục,",
             "mistake_l3": "muốn ngủ sâu tự nhiên phải làm dịu thần kinh từ bên trong trước,",
@@ -595,7 +597,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "ing_l2": "kết hợp thảo quyết minh, đinh lăng và vị thanh mát từ cỏ ngọt,",
             "ing_l3": "không đường tinh luyện, sáng dậy tỉnh táo khoan khoái không mệt người,",
             "sale_l1": "chỉ hãm nước sôi năm phút buổi tối, hộp lớn dùng dôi cả tháng,",
-            "sale_l2": f"khách mua lại khen năm sao, {anchor_price} nay trợ giá {promo_price},",
+            "sale_l2": f"khách mua lại khen nức nở, {anchor_price} nay trợ giá {promo_price},",
             "sale_l3": "cô bác bấm ngay vào giỏ hàng góc trái để lấy suất ưu đãi nhé.",
         }
 
@@ -616,7 +618,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "confession_l3": "đại tràng yếu nhu động ruột kém trơn tru để lâu người gầy rộc đi,",
             "skeptic_cmt": "Kiêng khem 10 năm bụng vẫn nát bét, êm được đại tràng anh cho mày 1 tỷ!",
             "skeptic_l2": "Không cần cho em một tỷ đâu anh ơi chỉ cần mua đúng một hộp này,",
-            "skeptic_l3": "nhấn vào giỏ hàng đọc đánh giá năm sao là biết em nói thật nhá,",
+            "skeptic_l3": "nhấn vào giỏ hàng đọc phản hồi khách khen nức nở biết em nói thật,",
             "mistake_l1": "Bác nào hay đau quặn đi ngoài đừng tự ý mua viên cầm tạm bợ,",
             "mistake_l2": "cầm ép tức thời làm hụt lợi khuẩn khiến tuần sau lại bị nặng hơn,",
             "mistake_l3": "cần nhất là làm dịu niêm mạc và cân bằng đường ruột từ gốc,",
@@ -630,7 +632,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "ing_l2": "cùng hoạt chất hỗ trợ bảo vệ niêm mạc ruột định lượng chuẩn chỉnh,",
             "ing_l3": "êm dịu tự nhiên, dễ hấp thu và hợp cho người bụng yếu lâu năm,",
             "sale_l1": "dùng đều hàng ngày sau bữa ăn cực tiện, mang đi làm gọn gàng,",
-            "sale_l2": f"ngàn đánh giá năm sao khen ngợi, {anchor_price} nay trợ giá {promo_price},",
+            "sale_l2": f"khách phản hồi khen nức nở, {anchor_price} nay trợ giá {promo_price},",
             "sale_l3": "các bác bấm vào giỏ hàng góc trái đặt ngay kẻo lỡ ưu đãi nhé.",
         }
 
@@ -665,7 +667,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "ing_l2": "kết hợp tràm gió, sáp dưỡng tự nhiên hương thơm thoang thoảng dễ chịu,",
             "ing_l3": "không cay xốc, thấm êm không nhờn rít, cả gia đình dùng rất an tâm,",
             "sale_l1": "lọ nhỏ gọn bỏ túi tiện lợi, mỗi lần chỉ dùng một lượng nhỏ,",
-            "sale_l2": f"các mẹ bỉm khen năm sao kín giỏ, {anchor_price} nay trợ giá {promo_price},",
+            "sale_l2": f"các mẹ bỉm khen nức nở, {anchor_price} nay trợ giá {promo_price},",
             "sale_l3": "các bác bấm vào giỏ hàng góc trái săn ngay lúc đang ưu đãi nhé.",
         }
 
@@ -686,7 +688,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "confession_l3": "riêng mảng bám ố vàng lâu năm với hôi miệng cực kỳ sợ tuýp kem này,",
             "skeptic_cmt": "Răng ố vàng hút thuốc 15 năm làm sáng thơm được anh cho mày 1 tỷ luôn!",
             "skeptic_l2": "Không cần cho em một tỷ đâu anh ơi chỉ cần chải đúng một tuýp này,",
-            "skeptic_l3": "kéo vào giỏ hàng đọc hàng ngàn đánh giá năm sao biết em nói thật,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc phản hồi khách khen nức nở biết em nói thật,",
             "mistake_l1": "Nhiều bác thấy răng ố vàng lại lấy chanh muối chà mạnh mòn men răng,",
             "mistake_l2": "răng chưa kịp sáng đã ê buốt chân răng mỗi khi uống ngụm nước đá,",
             "mistake_l3": "muốn răng sáng sạch bền thì phải làm sạch mảng bám êm dịu chuẩn cách,",
@@ -700,7 +702,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "ing_l2": "kết hợp tinh chất lá ổi, muối khoáng mịn giúp nướu lợi chắc khoẻ,",
             "ing_l3": "không chất tẩy bào mòn men răng nên dùng lâu dài vẫn êm bóng sạch,",
             "sale_l1": "mỗi lần chỉ lấy bằng hạt đậu bọt mịn ngập miệng, dùng vài tháng,",
-            "sale_l2": f"khách khen năm sao tới tấp, {anchor_price} hôm nay trợ giá {promo_price},",
+            "sale_l2": f"khách phản hồi khen nức nở, {anchor_price} hôm nay trợ giá {promo_price},",
             "sale_l3": "anh chị bấm ngay giỏ hàng góc trái chốt liền kẻo hết suất ưu đãi nhé.",
         }
 
@@ -721,7 +723,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "confession_l3": "nội tiết suy giảm để lâu gò má càng sạm xỉn nhìn già đi chục tuổi,",
             "skeptic_cmt": "Nám sạm chân sâu 10 năm tốn bao tiền rồi, mờ được chị cho mày 1 tỷ luôn!",
             "skeptic_l2": "Không cần cho em một tỷ đâu chị ơi chỉ cần lấy hai hộp uống thử,",
-            "skeptic_l3": "nhấn giỏ hàng đọc hàng ngàn đánh giá năm sao biết em nói thật,",
+            "skeptic_l3": "nhấn giỏ hàng đọc phản hồi khách khen nức nở là biết em nói thật,",
             "mistake_l1": "Chị em thấy da sạm khô đừng vội tìm kem lột tẩy cấp tốc bên ngoài,",
             "mistake_l2": "bào mỏng chỉ làm gò má yếu đi, ra nắng chút là sạm đậm hơn trước,",
             "mistake_l3": "gốc rễ sắc xuân phụ nữ nằm ở việc nuôi dưỡng khí huyết nội tiết,",
@@ -735,7 +737,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "ing_l2": "hồng hoa, đương quy, táo đỏ cùng nhóm dưỡng chất chống oxy hoá,",
             "ing_l3": "vị thơm thanh dễ uống, lành tính và không gây tích nước tăng cân,",
             "sale_l1": "đóng gói chia liều sẵn cực tiện, mang tới văn phòng dùng mỗi ngày,",
-            "sale_l2": f"ngàn chị em phản hồi năm sao, {anchor_price} nay trợ giá {promo_price},",
+            "sale_l2": f"chị em phản hồi khen nức nở, {anchor_price} nay trợ giá {promo_price},",
             "sale_l3": "các chị bấm ngay giỏ hàng góc trái màn hình nhận ưu đãi hôm nay nhé.",
         }
 
@@ -773,7 +775,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
                 else "Da nứt nẻ bong vảy 10 năm làm êm mịn được chị cho mày 1 tỷ!"
             ),
             "skeptic_l2": "Không cần cho em một tỷ đâu chị ơi chỉ cần mua đúng một tuýp này,",
-            "skeptic_l3": "nhấn giỏ hàng kéo đọc đánh giá năm sao là biết em nói thật nhá,",
+            "skeptic_l3": "nhấn giỏ hàng kéo đọc phản hồi khách khen nức nở biết em nói thật,",
             "mistake_l1": "Bác nào vùng da đang ngứa sần hay lên mô sẹo đừng lấy tay cào gãi,",
             "mistake_l2": "cào xước làm da tổn thương sâu khiến vết thâm sần càng lan rộng hơn,",
             "mistake_l3": "vệ sinh sạch khô rồi thoa lớp dưỡng phục hồi chuyên biệt ngay lên đó,",
@@ -787,7 +789,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "ing_l2": "kết hợp hoạt chất dưỡng ẩm phục hồi thấm nhanh không hề bết dính,",
             "ing_l3": "lành tính êm dịu, thoa xong khô thoáng không lo lem bẩn quần áo,",
             "sale_l1": "tuýp cô đặc chỉ chấm nhỏ bằng hạt đậu dùng dôi suốt cả tháng,",
-            "sale_l2": f"review năm sao kín giỏ hàng, {anchor_price} hôm nay trợ giá {promo_price},",
+            "sale_l2": f"khách phản hồi khen nức nở, {anchor_price} hôm nay trợ giá {promo_price},",
             "sale_l3": "anh chị bấm ngay giỏ hàng góc trái đặt sớm nhận suất ưu đãi nhé.",
         }
 
@@ -808,7 +810,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "confession_l3": "không êm dịu nhẹ bước chân anh ở đâu em đến chịu phạt thẳng mặt,",
             "skeptic_cmt": "Đau mỏi vai gáy tê tay 10 năm rồi, uống êm được cô cho mày 1 tỷ!",
             "skeptic_l2": "Không cần cho cháu một tỷ đâu cô ơi chỉ cần lấy đúng một hộp này,",
-            "skeptic_l3": "kéo vào giỏ hàng đọc hàng ngàn đánh giá năm sao biết cháu nói thật,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc phản hồi khách khen nức nở biết cháu nói thật,",
             "mistake_l1": "Cô bác đau mỏi gối vai gáy đừng chỉ dán cao nóng cho tê qua ngày,",
             "mistake_l2": "nóng ngoài da chỉ đánh lừa cảm giác chứ sụn khớp bên trong vẫn khô,",
             "mistake_l3": "muốn đi lại bền bỉ phải bù dưỡng chất bôi trơn ổ khớp từ gốc,",
@@ -822,7 +824,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "ing_l2": "bổ sung khoáng chất và vitamin thiết yếu giúp hệ xương chắc khoẻ,",
             "ing_l3": "êm dịu dạ dày, dễ hấp thu nên người trung niên cao tuổi rất hợp,",
             "sale_l1": "uống sau bữa ăn hàng ngày cực tiện, lọ đóng kín bảo quản rất tốt,",
-            "sale_l2": f"con cháu mua biếu khen năm sao, {anchor_price} nay trợ giá {promo_price},",
+            "sale_l2": f"con cháu mua biếu khen nức nở, {anchor_price} nay trợ giá {promo_price},",
             "sale_l3": "anh chị bấm vào giỏ hàng góc trái đặt ngay dịp kênh ưu đãi nhé.",
         }
 
@@ -841,7 +843,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         "confession_l3": "cứ để tình trạng kéo dài ngày qua ngày vừa khổ tâm vừa xuống sức,",
         "skeptic_cmt": "Đổi đủ loại rồi vẫn thế, dùng hộp này mà êm được anh cho mày 1 tỷ!",
         "skeptic_l2": "Không cần cho em một tỷ đâu anh ơi chỉ cần lấy đúng một hộp này,",
-        "skeptic_l3": "kéo vào giỏ hàng đọc hàng trăm đánh giá năm sao biết em nói thật,",
+        "skeptic_l3": "kéo vào giỏ hàng đọc phản hồi khách khen nức nở biết em nói thật,",
         "mistake_l1": "Đừng bác nào đợi cơ thể kiệt sức mệt nhoài mới cuống cuồng đi tẩm bổ,",
         "mistake_l2": "lúc đề kháng sụt giảm thì ăn uống thường rất lâu mới lại sức bền,",
         "mistake_l3": "người thông thái luôn chủ động bồi dưỡng nhẹ nhàng đều đặn từ sớm,",
@@ -855,7 +857,7 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         "ing_l2": "hàm lượng từng thành phần đều in công khai minh bạch trên vỏ hộp,",
         "ing_l3": "đạt chuẩn kiểm định nghiêm ngặt, lành tính và dễ hấp thu vào người,",
         "sale_l1": "mỗi ngày dùng đúng liều cùng nước ấm, hộp lớn dùng trọn cả tháng,",
-        "sale_l2": f"đánh giá năm sao uy tín, {anchor_price} hôm nay trợ giá {promo_price},",
+        "sale_l2": f"khách phản hồi khen nức nở, {anchor_price} hôm nay trợ giá {promo_price},",
         "sale_l3": "các bác bấm ngay giỏ hàng góc trái màn hình nhận ưu đãi tốt nhất nhé.",
     }
 
@@ -986,7 +988,7 @@ def _normalize_ai_timed_scene(lines_raw, is_last_scene: bool = False, uses_cmt: 
             cleaned_texts[idx] = t + ","
 
     total_syl = sum(count_spoken_syllables(x) for x in cleaned_texts)
-    if total_syl < 34 or total_syl > 54:
+    if total_syl < 34 or total_syl > 62:
         return None
 
     if uses_cmt:
@@ -1052,10 +1054,10 @@ def _generate_ai_health_scripts_via_cliproxy(
         "   - `scene1` (HOOK + MỞ NỖI ĐAU): Nếu `uses_comment_card=true` thì dòng 1 đọc nguyên văn `comment_text` (16-21 âm tiết), dòng 2-3 trả lời duyên dáng/đồng cảm và dẫn sang nỗi đau. Nếu `uses_comment_card=false` thì cả 3 dòng xoáy thẳng Hook thách đố / cảnh báo sai lầm / 3 triệu chứng.\n"
         "   - `scene2` (ĐÀO SÂU NỖI ĐAU -> TRAO GIẢI PHÁP): Nối tiếp câu cuối scene1 về hậu quả nếu để lâu -> giới thiệu sản phẩm chính hãng và cơ chế hỗ trợ cốt lõi.\n"
         "   - `scene3` (BẢNG THÀNH PHẦN VÀNG & ĐỘ LÀNH TÍNH): Kể cụ thể tên các chiết xuất thảo dược/hoạt chất thật từ mô tả SP, hàm lượng minh bạch, êm dịu lành tính.\n"
-        f"   - `scene4` (BÁN HÀNG & CHỐT ĐƠN): Cách dùng ngắn gọn + nhắc phản hồi 5 sao thực tế + neo giá ({anchor_price} nay kênh trợ giá {promo_price}) + mời bấm giỏ hàng góc trái màn hình.\n"
-        "2. NGÂN SÁCH ÂM TIẾT NGHIÊM NGẶT: Mỗi cảnh (`scene1`..`scene4`) gồm ĐÚNG 3 dòng, tổng cộng **39–47 âm tiết phát âm tiếng Việt/cảnh** (tuyệt đối không dưới 35 và không vượt 52 âm tiết). Viết số thành chữ tiếng Việt tự nhiên khi cần đọc chuẩn.\n"
+        f"   - `scene4` (BÁN HÀNG & CHỐT ĐƠN): Cách dùng ngắn gọn + nhắc khách hàng phản hồi tích cực khen nức nở (TUYỆT ĐỐI KHÔNG nói đánh giá 5 sao / năm sao) + neo giá ({anchor_price} nay kênh trợ giá {promo_price}) + mời bấm giỏ hàng góc trái màn hình.\n"
+        "2. NGÂN SÁCH ÂM TIẾT NHỊP NHANH ĐỜI THƯỜNG: Mỗi cảnh (`scene1`..`scene4`) gồm ĐÚNG 3 dòng, tổng cộng **48–58 âm tiết phát âm tiếng Việt/cảnh** (tuyệt đối không dưới 38 và không vượt 60 âm tiết). Viết số thành chữ tiếng Việt tự nhiên khi cần đọc chuẩn.\n"
         "3. NỐI MẠCH XUYÊN SUỐT: Cuối `scene1`, `scene2`, `scene3` kết bằng dấu phẩy `,` (câu mở tiếp diễn); chỉ dòng cuối `scene4` kết bằng dấu chấm `.`.\n"
-        "4. BẮT BUỘC DÙNG GIỌNG VĂN & HOOK NẶNG THỰC CHIẾN NHƯ MẪU (`em đố bác nào... còn bị đến đây vả thẳng mặt em thoải mái nhá`, `mỗi ngày một ly không bay bay mới là chuyện lạ đấy`, `đẹp như gạch đỏ xây nhà sao không bán hộp to`, `vợ không cho hôn kiểu lốc xoáy`, `chảy siro chân răng`, `chị cho mày một tỷ`, `dứt tình trạng này bùm bụp`). CẤM từ cấm nền tảng: 'chữa khỏi/đặc trị/trị dứt điểm/100%/thuốc chữa bệnh/TikTok/Shopee/làm con chó/cứt'."
+        "4. BẮT BUỘC DÙNG KHẨU NGỮ ĐỜI THƯỜNG MỘC MẠC & HOOK NẶNG THỰC CHIẾN NHƯ MẪU (`em đố bác nào... còn bị đến đây vả thẳng mặt em thoải mái nhá`, `mỗi ngày một ly không bay bay mới là chuyện lạ đấy`, `đẹp như gạch đỏ xây nhà sao không bán hộp to`, `vợ không cho hôn kiểu lốc xoáy`, `chảy siro chân răng`, `chị cho mày một tỷ`, `dứt tình trạng này bùm bụp`, `khách phản hồi tích cực khen nức nở`). CẤM TUYỆT ĐỐI: '5 sao/năm sao/5*/chữa khỏi/đặc trị/trị dứt điểm/100%/thuốc chữa bệnh/TikTok/Shopee/làm con chó/cứt'."
     )
 
     user_prompt = (
@@ -1213,87 +1215,86 @@ def build_health_continuous_video_prompt(
     if scene_num == 1:
         if enable_comment_hook and archetype_id == "reverse_complaint_cmt":
             action_en = (
-                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} looks "
-                f"slightly downward-left with an amused, warm, charming smile while holding the exact {prod_type_en} steady at lower-chest level. "
-                f"At [4.9s], {sub_p} looks straight into the camera lens with a friendly reassuring nod and explains warmly with natural left-hand "
-                f"gestures until [10.0s], ending smoothly in the neutral upright presenting posture looking directly at the camera."
+                f"Starting directly from the reference image pose, from [0.0-4.6s] the {actor_en} glances slightly downward-left "
+                f"with an amused, lively, good-humored grin while holding the exact {prod_type_en} steady at lower-chest level. "
+                f"At [4.6s], {sub_p} snaps eye contact straight into the camera lens with brisk, candid, folksy energy and animated "
+                f"left-hand gestures until [10.0s], ending smoothly in the upright presenting posture."
             )
         elif enable_comment_hook and archetype_id == "skeptic_deal_cmt":
             action_en = (
-                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} looks "
-                f"slightly downward-left with a calm, confident half-smile while holding the exact {prod_type_en} steady in {pos_p} "
-                f"right hand. At [4.9s], {sub_p} looks straight into the camera lens with composed authority and gestures reassuringly with {pos_p} left palm "
-                f"until [10.0s], settling smoothly back into the neutral presenting posture."
+                f"Starting directly from the reference image pose, from [0.0-4.6s] the {actor_en} glances slightly downward-left "
+                f"with a confident, knowing grin while holding the exact {prod_type_en} steady in {pos_p} right hand. "
+                f"At [4.6s], {sub_p} looks straight into the camera lens with punchy, down-to-earth conviction and emphatic "
+                f"left-hand gestures until [10.0s], settling smoothly back into the upright presenting posture."
             )
         elif enable_comment_hook:
             action_en = (
-                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} looks "
-                f"slightly downward-left with a deeply empathetic, thoughtful expression while holding the exact {prod_type_en} steady at lower-chest level. "
-                f"At [4.9s], {sub_p} looks straight into the camera lens with a warm, reassuring nod and explains empathetically until [10.0s], "
-                f"ending smoothly in the neutral upright presenting posture."
+                f"Starting directly from the reference image pose, from [0.0-4.6s] the {actor_en} glances slightly downward-left "
+                f"with an expressive, relatable look while holding the exact {prod_type_en} steady at lower-chest level. "
+                f"At [4.6s], {sub_p} looks straight into the camera lens with lively, reassuring high-conviction energy and crisp "
+                f"left-hand gestures until [10.0s], ending smoothly in the upright presenting posture."
             )
         elif archetype_id == "challenge_dare":
             action_en = (
-                f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with strong, "
-                f"high-conviction confidence and a warm engaging expression, raising {pos_p} left index finger slightly in a friendly confident gesture "
-                f"while holding the exact {prod_type_en} steady at lower-chest level in {pos_p} right hand, then nodding reassuringly and returning "
-                f"smoothly to the neutral upright presenting posture at [10.0s]."
+                f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with bold, "
+                f"lively, folksy high-conviction energy, pointing {pos_p} left index finger expressively toward the camera and nodding "
+                f"emphatically while holding the exact {prod_type_en} steady at lower-chest level in {pos_p} right hand, returning "
+                f"smoothly to the upright presenting posture at [10.0s]."
             )
         elif archetype_id == "mistake_warning":
             action_en = (
-                f"Starting directly from the reference image pose, the {actor_en} looks directly into the camera with an earnest, "
-                f"caring cautionary expression, giving a gentle stop-gesture and slight head-shake with {pos_p} left hand to warn viewers against a "
-                f"common daily mistake while holding the exact {prod_type_en} steady in {pos_p} right hand, returning smoothly to the neutral upright "
-                f"presenting posture at [10.0s]."
+                f"Starting directly from the reference image pose, the {actor_en} looks directly into the camera with an animated, "
+                f"earnest expression, giving a brisk stop-gesture with {pos_p} left hand while holding the exact {prod_type_en} steady "
+                f"in {pos_p} right hand, returning smoothly to the upright presenting posture at [10.0s]."
             )
-        else:  # symptom_checklist or general direct hook
+        else:
             action_en = (
-                f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with an attentive, "
-                f"empathetic advisor expression, calmly counting 1-2-3 key warning symptoms on {pos_p} left fingers while holding the exact "
-                f"{prod_type_en} steady at lower-chest level in {pos_p} right hand, settling smoothly into the neutral upright presenting posture at [10.0s]."
+                f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with lively, "
+                f"relatable energy, briskly counting 1-2-3 on {pos_p} left fingers while holding the exact {prod_type_en} steady at "
+                f"lower-chest level in {pos_p} right hand, settling smoothly into the upright presenting posture at [10.0s]."
             )
     elif scene_num == 2:
         action_en = (
-            f"Seamless continuation from the previous shot's neutral presenting posture: the {actor_en} looks directly into the camera "
-            f"with empathetic conviction that transitions into a confident, trustworthy smile as {sub_p} raises the exact {prod_type_en} slightly closer "
-            f"to chest level and points gently toward its front label with {pos_p} left index finger to present the genuine solution, settling smoothly "
-            f"back into the neutral presenting posture at [10.0s]."
+            f"Seamless continuation from the previous shot's upright presenting posture: the {actor_en} looks directly into the camera "
+            f"with lively, candid, neighborly enthusiasm as {sub_p} raises the exact {prod_type_en} slightly closer to chest level and "
+            f"taps/points briskly toward its front label with {pos_p} left index finger, settling smoothly back into the upright posture at [10.0s]."
         )
     elif scene_num == 3:
         action_en = (
-            f"Seamless continuation from the previous shot's neutral presenting posture: the {actor_en} maintains warm eye contact with "
-            f"the camera above the desk, holding the exact {prod_type_en} steady in {pos_p} right hand while calmly counting key herbal ingredients and "
-            f"explaining their gentle safety with open, trustworthy left-hand gestures, returning smoothly to the neutral upright pose at [10.0s]."
+            f"Seamless continuation from the previous shot's upright presenting posture: the {actor_en} maintains bright, engaging eye contact "
+            f"with the camera, holding the exact {prod_type_en} steady in {pos_p} right hand while briskly ticking off herbal ingredients on "
+            f"{pos_p} left fingers with natural everyday warmth, returning smoothly to the upright pose at [10.0s]."
         )
     else:
         action_en = (
-            f"Seamless continuation from the previous shot's neutral presenting posture: the {actor_en} smiles warmly at the camera, "
-            f"gesturing naturally with {pos_p} left hand to explain simple daily usage and positive customer feedback while holding the exact {prod_type_en} "
-            f"clearly in {pos_p} right hand, then pointing politely downward toward the lower-left foreground with {pos_p} index finger before holding a warm reassuring smile at [10.0s]."
+            f"Seamless continuation from the previous shot's upright presenting posture: the {actor_en} grins warmly and energetically at the camera, "
+            f"gesturing briskly with {pos_p} left hand while holding the exact {prod_type_en} clearly in {pos_p} right hand, then pointing "
+            f"decisively downward toward the lower-left foreground with {pos_p} index finger before holding a friendly confident smile at [10.0s]."
         )
 
     voice_block = "\n".join(timed_lines)
     continuity_prosody = (
-        "End the final clause with a natural mid-discourse continuation tone (not an abrupt full stop) so it flows directly into the next clip."
+        "End the final clause with a brisk mid-sentence continuation inflection (no trailing slow drop) so it cuts seamlessly into the next clip."
         if scene_num < 4
-        else "Finish the closing call-to-action warmly and clearly by 9.8s, then stay silent."
+        else "Finish the closing call-to-action briskly and clearly by 9.7s, then stay silent."
     )
 
     return (
-        "A hyper-photorealistic 10-second vertical 9:16 continuous talking-head consultation video starting directly from the provided 2K reference image, "
+        "A hyper-photorealistic 10-second vertical 9:16 continuous talking-head video starting directly from the provided 2K reference image, "
         f"one locked-off stationary front-facing eye-level medium shot (static camera frame; keep the wooden table surface completely identical to the reference image with zero added objects). "
         f"Preserve 100% of the {actor_en}'s exact facial identity, natural skin pores, hairline, exact shirt color and casual outfit, clean hands, "
         f"the exact product in {pos_p} hand, the wooden table, and the background shelves from the reference image — "
         f"do not alter, smooth, or re-synthesize {pos_p} face or shirt color, and do not redesign, resize, or alter the product's bottle/box/tube shape, cap, color, or label.\n\n"
         f"ACTION: {action_en}\n\n"
-        f"VOICE ({voice_prompt_en}) — Speak immediately at 0.0s in one smooth, persuasive, continuous Northern Vietnamese health consultation monologue "
-        f"with natural Vietnamese lip-sync. Read each timed segment at an even, engaging pace — strictly read every word once with zero stuttering, "
+        f"VOICE ({voice_prompt_en}) — Speak immediately at 0.0s in one brisk, high-energy, folksy, down-to-earth Northern Vietnamese everyday chat "
+        f"with crisp natural Vietnamese lip-sync. Deliver the lines at a fast, snappy, lively conversational pace (like an enthusiastic older brother "
+        f"giving straight-talking advice across a tea table, zero slow dragging, zero solemn narrator tone) — strictly read every word once with zero stuttering, "
         f"zero word repetition, and zero looping. {continuity_prosody}\n"
         f"{voice_block}\n\n"
         "No background music, no on-screen text, no subtitles, no watermark, no floating UI bubbles, no objects added onto the desk.\n"
         "Negative: doctor coat, white lab coat, pharmacist coat, medical scrubs, stethoscope, hospital badge, tripod on table, mini tripod, camera on desk, "
         "microphone on desk, miniature shopping cart, toy cart, floating comment bubble, speech bubble, chat box, UI overlay card, text box, "
-        "AI plastic skin, waxy face, altered face, changed shirt color, tattoos on hands, warped fingers, changed product, altered label, oversized bottle, "
+        "slow sleepy voice, solemn documentary tone, AI plastic skin, waxy face, altered face, changed shirt color, tattoos on hands, warped fingers, changed product, altered label, oversized bottle, "
         "repeating voice, stuttering words, looping dialogue, second voice pass, long dead silence, background music"
     )
 
@@ -1371,9 +1372,10 @@ def generate_project_from_template(
 
     skip_thumbnail = bool(cfg.get("skip_thumbnail", True))
     postproc_cont = bool(cfg.get("postprocess_speech_continuity", True))
-    max_pause_sec = float(cfg.get("max_internal_pause_sec", 0.35))
-    overlay_layout = str(info_data.get("overlay_layout") or cfg.get("overlay_layout") or "health_center_showcase")
-    overlay_box_size = int(info_data.get("overlay_box_size") or cfg.get("overlay_box_size") or 720)
+    max_pause_sec = float(info_data.get("max_internal_pause_sec") or cfg.get("max_internal_pause_sec", 0.25))
+    speech_tempo = float(info_data.get("speech_tempo") or cfg.get("speech_tempo", 1.06))
+    overlay_layout = str(info_data.get("overlay_layout") or cfg.get("overlay_layout") or "top_left_compact")
+    overlay_box_size = int(info_data.get("overlay_box_size") or cfg.get("overlay_box_size") or 310)
     cmt_style_cfg = str(info_data.get("comment_card_style") or cfg.get("comment_card_style") or "postfully_reply")
     cmt_lang = str(info_data.get("comment_header_lang") or cfg.get("comment_header_lang") or "vi")
     cmt_pos_x_cfg = str(info_data.get("comment_pos_x") or cfg.get("comment_pos_x") or "48")
@@ -1441,17 +1443,29 @@ def generate_project_from_template(
     prod_type_en = str(info_data.get("prod_type_en_override") or "").strip() or _infer_health_product_type_en(pname, desc)
     custom_bg_override = info_data.get("custom_background") if isinstance(info_data.get("custom_background"), dict) else None
     custom_script_override = info_data.get("custom_script_pack") if isinstance(info_data.get("custom_script_pack"), dict) else None
+    preserve_existing = bool(info_data.get("preserve_existing_variants", False))
+    target_variant_key = str(info_data.get("target_variant_key") or "").strip()
     videos_json = {}
+    if preserve_existing:
+        existing_p_path = os.path.join(pdir, "prompts.json")
+        if os.path.isfile(existing_p_path):
+            try:
+                with open(existing_p_path, "r", encoding="utf-8") as f_ep:
+                    ep_data = json.load(f_ep)
+                if isinstance(ep_data.get("videos"), dict):
+                    videos_json.update(ep_data["videos"])
+            except Exception:
+                pass
     var_counter = 0
     used_engines = set()
 
     for ck, cval, char_vpc in char_vpc_map:
-        voice_key = cval.get("default_voice") or "v11_nam_bac_trung_nien_suc_khoe"
+        voice_key = cval.get("default_voice") or "v13_nam_bac_nang_luong_fenrir"
         v_obj = voices_dict.get(voice_key, {})
         voice_id = cval.get("voice_id") or v_obj.get("voice_id") or ""
         voice_name = cval.get("voice_name") or v_obj.get("name") or voice_key
         voice_prompt_en = cval.get("voice_prompt_en") or v_obj.get("voice_prompt_en") or (
-            "Middle-aged Northern Vietnamese male health consultant, warm calm trustworthy baritone voice, steady pace"
+            "Vietnamese male everyday reviewer, brisk energetic folksy Northern Vietnamese (Hanoi) voice, snappy conversational pace"
         )
         appearance_en = cval.get("appearance_en") or (
             "trustworthy 46-year-old Vietnamese male health consultant, neat side-parted short black hair, warm approachable eyes, clean hands"
@@ -1466,8 +1480,8 @@ def generate_project_from_template(
 
         for v_idx in range(1, char_vpc + 1):
             var_counter += 1
-            vkey = f"{ck}_v{v_idx}"
-            char_v = f"{ck}_v{v_idx}"
+            vkey = target_variant_key if (target_variant_key and char_vpc == 1 and len(char_vpc_map) == 1) else f"{ck}_v{v_idx}"
+            char_v = vkey
             bg = custom_bg_override or bg_presets[(var_counter - 1) % len(bg_presets)]
             style_label = bg.get("style", "Phòng Tư Vấn Sức Khoẻ")
 
@@ -1620,6 +1634,7 @@ def generate_project_from_template(
                 "skip_thumbnail": skip_thumbnail,
                 "postprocess_speech_continuity": postproc_cont,
                 "max_internal_pause_sec": max_pause_sec,
+                "speech_tempo": speech_tempo,
                 "overlay_layout": overlay_layout,
                 "overlay_box_size": overlay_box_size,
                 "health_disclaimer_text": var_disclaimer,

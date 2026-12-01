@@ -188,10 +188,21 @@ def main():
         else:
             cmt_card_rel = ""
 
-    scene_durations = [
+    raw_scene_durations = [
         probe_clip_duration(os.path.join(base, sc["file"]), default_dur=float(spec.get("scene_duration_sec", 10.0)))
         for sc in spec["scenes"]
     ]
+    speech_tempo = float(spec.get("speech_tempo") or 1.0)
+    if speech_tempo < 0.85 or speech_tempo > 1.30:
+        speech_tempo = 1.0
+    use_tempo = abs(speech_tempo - 1.0) >= 0.015
+    scene_durations = [
+        (d / speech_tempo if use_tempo else d)
+        for d in raw_scene_durations
+    ]
+    if use_tempo and cmt_card_rel:
+        cmt_start_s = cmt_start_s / speech_tempo
+        cmt_end_s = cmt_end_s / speech_tempo
     total_dur = sum(scene_durations)
 
     # Hardware-aware FFmpeg configuration & Subtitle Template settings from engine_settings_manager
@@ -292,18 +303,20 @@ def main():
 
     norm_v = []
     norm_a = []
+    v_pts_flt = f"setpts=PTS/{speech_tempo:.4f}," if use_tempo else ""
+    a_tmp_flt = f"atempo={speech_tempo:.4f}," if use_tempo else ""
     for idx in range(n_scenes):
         norm_v.append(
-            f"[{idx}:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
+            f"[{idx}:v]{v_pts_flt}scale=1080:1920:force_original_aspect_ratio=decrease,"
             f"pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={TARGET_FPS},format=yuv420p[vn{idx}];"
         )
         if spec.get("postprocess_speech_continuity"):
             norm_a.append(
-                f"[{idx}:a]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[an{idx}];"
+                f"[{idx}:a]{a_tmp_flt}loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[an{idx}];"
             )
         else:
             norm_a.append(
-                f"[{idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[an{idx}];"
+                f"[{idx}:a]{a_tmp_flt}aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[an{idx}];"
             )
 
     v_inputs = "".join(f"[vn{i}]" for i in range(n_scenes))
@@ -319,8 +332,11 @@ def main():
         ov_box_sz = int(spec.get("overlay_box_size") or 800)
         ov_xy = "(W-w)/2:835"
     elif overlay_layout == "top_left_compact":
-        ov_box_sz = int(spec.get("overlay_box_size") or 320)
-        ov_xy = "28:28"
+        ov_box_sz = int(spec.get("overlay_box_size") or 310)
+        ov_xy = "28:34"
+    elif overlay_layout == "top_right_compact":
+        ov_box_sz = int(spec.get("overlay_box_size") or 310)
+        ov_xy = "W-w-28:34"
     else:
         ov_box_sz = int(spec.get("overlay_box_size") or 390)
         ov_xy = "30:30"

@@ -105,7 +105,7 @@ class TestHealthTemplateV2AndPostfullyCard(unittest.TestCase):
         all_arch_ids = list(health_gen.HEALTH_SCRIPT_ARCHETYPES.keys())
         self.assertEqual(len(all_arch_ids), 6)
 
-        banned_terms = ("tiktok", "shopee", "lazada", "chữa khỏi", "đặc trị", "100%", "làm con chó", "ăn cứt")
+        banned_terms = ("tiktok", "shopee", "lazada", "chữa khỏi", "đặc trị", "100%", "làm con chó", "ăn cứt", "năm sao", "5 sao", "5*")
         for title, desc, price, expected_cat in sample_products:
             for idx, aid in enumerate(all_arch_ids, 1):
                 pack = health_gen.build_health_continuous_script(

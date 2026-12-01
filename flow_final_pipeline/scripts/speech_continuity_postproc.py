@@ -166,17 +166,28 @@ def _filter_repeated_and_looped_words(words: list[dict], expected_text: str, cli
 
     exp_tokens = [_norm_vn_word(t) for t in re.split(r"\s+", expected_text or "") if _norm_vn_word(t)]
 
-    # 1. Phát hiện đọc lặp vòng lại ở cuối clip (khi đã qua >= 62% thời lượng clip và khớp lại 2-3 từ đầu tiên của chính clip đó)
+    # 1. Phát hiện đọc lặp vòng lại ở cuối clip (chỉ cắt khi số lần lặp cụm mở đầu vượt quá số lần xuất hiện hợp lệ trong expected_text)
     if len(words) >= 8:
         head_norms = [_norm_vn_word(w["word"]) for w in words[:4] if _norm_vn_word(w["word"])]
         if len(head_norms) >= 2:
+            exp_head_occurrences = sum(
+                1
+                for ei in range(max(0, len(exp_tokens) - 1))
+                if _words_similar(exp_tokens[ei], head_norms[0]) and _words_similar(exp_tokens[ei + 1], head_norms[1])
+            ) or 1
+            seen_head_occurrences = 1
             for idx in range(max(5, len(words) // 2), len(words) - 1):
+                cand_2 = [_norm_vn_word(words[idx]["word"]), _norm_vn_word(words[idx + 1]["word"])]
+                matched_head = _words_similar(cand_2[0], head_norms[0]) and _words_similar(cand_2[1], head_norms[1])
+                if not matched_head:
+                    continue
+                seen_head_occurrences += 1
+                if seen_head_occurrences <= exp_head_occurrences:
+                    continue
                 if words[idx]["start"] < clip_duration * 0.58:
                     continue
                 gap_before = words[idx]["start"] - words[idx - 1]["end"]
-                cand_2 = [_norm_vn_word(words[idx]["word"]), _norm_vn_word(words[idx + 1]["word"])]
-                matched_head = _words_similar(cand_2[0], head_norms[0]) and _words_similar(cand_2[1], head_norms[1])
-                if matched_head and (gap_before >= 0.18 or idx >= max(6, len(exp_tokens) - 3)):
+                if gap_before >= 0.18 or idx >= max(6, len(exp_tokens) - 3):
                     dropped_txt = " ".join(w["word"].strip() for w in words[idx:])
                     notes.append(f"cut_loop_tail@{words[idx]['start']:.2f}s('{dropped_txt[:40]}')")
                     words = words[:idx]

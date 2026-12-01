@@ -3,15 +3,15 @@
   "id": "suc_khoe_tpcn",
   "folder_name": "Sức khoẻ_TPCN",
   "name": "Sức Khoẻ & TPCN (6 Khung Kịch Bản AI • Hook Trực Tiếp & Sticker CMT Postfully)",
-  "subtitle": "Hook → Nỗi đau → Giải pháp & Thành phần → Bán hàng 5⭐ · 6 lựa chọn kịch bản AI · Sticker CMT chuẩn Postfully",
-  "badge": "V2.0 • 6 KỊCH BẢN SỨC KHOẺ",
+  "subtitle": "Hook Nặng Đời Thường → Nỗi đau → Giải pháp & Thành phần → Khách khen nức nở · Sticker CMT Postfully",
+  "badge": "V2.6 • HOOK NẶNG ĐỜI THƯỜNG",
   "category": "Sức Khoẻ / Thực Phẩm Chức Năng / Đông Y",
   "price_label": "349.000đ • Đã Kích Hoạt",
-  "tier_badge": "🩺 HEALTH EXPERT PRO V2",
+  "tier_badge": "🩺 HEALTH EXPERT PRO V2.6",
   "author": "Lê Việt Tùng - SkillAutoVeo",
   "zalo": "0915967790",
   "facebook": "https://www.facebook.com/tungbinh.38/",
-  "description": "Template chuyên sâu thế hệ V2.0 cho ngành Sức Khoẻ, Thực Phẩm Bảo Vệ Sức Khoẻ (TPCN), Trà Thảo Mộc Đông Y & Dược Mỹ Phẩm: Tích hợp hệ thống 6 Khung Kịch Bản Chuyển Đổi Cao đầy đủ 4 tầng (Hook → Nỗi đau → Giải pháp & Thành phần → Bằng chứng 5 sao + Trợ giá + Chốt đơn), bao gồm cả 3 dạng Hook Trực Tiếp không cần CMT (Thách đố tự tin, Cảnh báo sai lầm, Điểm danh 3 triệu chứng) và 3 dạng Rep CMT khách hàng (Trách yêu cải thiện nhanh, Tâm sự nỗi khổ khó nói, Hoài nghi lâu năm) kèm Sticker Bình Luận thiết kế chuẩn 100% postfully.app. Nhân vật Nam Trung Niên giọng Bắc uy tín (NV8), hậu kỳ Whisper + RMS tự cắt khoảng lặng & lặp từ mượt như 1 video quay liền mạch.",
+  "description": "Template chuyên sâu thế hệ V2.6 cho ngành Sức Khoẻ, Thực Phẩm Bảo Vệ Sức Khoẻ (TPCN), Trà Thảo Mộc Đông Y & Dược Mỹ Phẩm: Tích hợp hệ thống 6 Khung Kịch Bản Hook Nặng Đời Thường đầy đủ 4 tầng (Hook → Nỗi đau → Giải pháp & Thành phần → Phản hồi khách khen nức nở + Trợ giá + Chốt đơn), giọng Nam Miền Bắc đời thường giàu năng lượng (NV8), ảnh sản phẩm phụ đặt gọn góc trên trái không che người, hậu kỳ tự cắt khoảng lặng & lặp từ mượt 60 FPS.",
   "default_videos_per_character": 3,
   "preferred_character_keys": [
     "nv8"
@@ -71,9 +71,10 @@
   "comment_pos_x": "48",
   "comment_pos_y": 840,
   "postprocess_speech_continuity": true,
-  "max_internal_pause_sec": 0.35,
-  "overlay_layout": "health_center_showcase",
-  "overlay_box_size": 720,
+  "max_internal_pause_sec": 0.25,
+  "speech_tempo": 1.06,
+  "overlay_layout": "top_left_compact",
+  "overlay_box_size": 310,
   "enable_health_disclaimer": true,
   "randomize_health_disclaimer": true,
   "health_disclaimer_text": "Tác dụng trải nghiệm sản phẩm là của chính tôi.\nKết quả với mỗi người dùng có thể khác nhau.",
@@ -98,7 +99,7 @@
   ],
   "highlights": [
     "Hệ thống 6 Khung Kịch Bản AI phong phú (3 khung Hook Trực Tiếp không dùng CMT + 3 khung Rep CMT khách hàng), tự động xoay vòng đa dạng hoặc chọn đích danh từng kiểu trên giao diện",
-    "Đầy đủ 4 mắt xích chuyển đổi đơn hàng thực chiến: (1) Hook giữ chân 3s đầu → (2) Đào sâu Nỗi đau & sai lầm → (3) Giải pháp & Thành phần định lượng → (4) Đánh giá 5 sao + Neo giá trợ giá + Chốt giỏ hàng góc trái",
+    "Đầy đủ 4 mắt xích chuyển đổi đơn hàng thực chiến: (1) Hook giữ chân 3s đầu → (2) Đào sâu Nỗi đau & sai lầm → (3) Giải pháp & Thành phần định lượng → (4) Khách phản hồi khen nức nở + Neo giá trợ giá + Chốt giỏ hàng góc trái",
     "Sticker Bình Luận TikTok thiết kế chuẩn từng pixel theo postfully.app (4x Supersampling, đuôi thoại vát 45° sát mép trái, avatar tròn #CCD6DD, hỗ trợ Emoji màu tự nhiên)",
     "Hậu kỳ Whisper word-timestamps + RMS 10ms tự động cắt khoảng lặng đầu/cuối/giữa câu và lọc bỏ từ bị đọc lặp mượt như 1 video quay liền mạch 60 FPS"
   ],
@@ -113,7 +114,7 @@
       "step": 2,
       "icon": "🧠",
       "title": "Bước 2: Chọn Chế Độ Kịch Bản (6 Archetypes) & Render Sticker Postfully",
-      "detail": "Sinh kịch bản 4 tầng (Hook → Nỗi đau → Giải pháp & Thành phần → Bán hàng 5⭐ + Trợ giá) qua AI LLM (KICH_BAN.md) hoặc bộ 9 nhóm ngành chuyên sâu; tự tạo Sticker CMT chuẩn postfully.app khi kịch bản có CMT."
+      "detail": "Sinh kịch bản 4 tầng (Hook → Nỗi đau → Giải pháp & Thành phần → Khách khen nức nở + Trợ giá) qua AI LLM (KICH_BAN.md) hoặc bộ 9 nhóm ngành chuyên sâu; tự tạo Sticker CMT chuẩn postfully.app khi kịch bản có CMT."
     },
     {
       "step": 3,
@@ -149,8 +150,8 @@
     },
     {
       "scene": 4,
-      "title": "Cảnh 4 (30–40s): BÁN HÀNG — ĐÁNH GIÁ 5 SAO, NEO GIÁ TRỢ GIÁ & CHỐT GIỎ HÀNG",
-      "purpose": "[0.0-3.3s] Hướng dẫn liều dùng & quy cách dôi tiết kiệm -> [3.3-6.9s] Nêu bằng chứng 5 sao + neo giá gốc & mức trợ giá hời hôm nay -> [6.9-10.0s] Chốt bấm giỏ hàng góc trái.",
+      "title": "Cảnh 4 (30–40s): BÁN HÀNG — PHẢN HỒI KHÁCH KHEN NỨC NỞ, NEO GIÁ TRỢ GIÁ & CHỐT GIỎ HÀNG",
+      "purpose": "[0.0-3.3s] Hướng dẫn liều dùng & quy cách dôi tiết kiệm -> [3.3-6.9s] Nhắc khách phản hồi tích cực khen nức nở + mức trợ giá hời hôm nay -> [6.9-10.0s] Chốt bấm giỏ hàng góc trái.",
       "camera": "Chuyên gia hướng dẫn liều dùng và chỉ tay thân thiện xuống góc trái màn hình kết thúc trọn vẹn."
     }
   ],
