@@ -2683,7 +2683,8 @@ def create_or_update_fashion_motion_project(
         if v and _is_cacheable_img_filename(k)
     }
 
-    final_vid_path = os.path.join(FINAL_VIDEOS_DIR, f"{project_id_slug}_final.mp4")
+    os.makedirs(os.path.join(FINAL_VIDEOS_DIR, "fashion"), exist_ok=True)
+    final_vid_path = os.path.join(FINAL_VIDEOS_DIR, "fashion", f"{project_id_slug}_final.mp4")
     project_manifest = {
         "ok": True,
         "project_id": project_id_slug,

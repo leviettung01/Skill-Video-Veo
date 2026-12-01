@@ -270,6 +270,13 @@ def _effective_thumbs_root() -> str:
     if WORKSPACE != _DEFAULT_WORKSPACE:
         return os.path.join(WORKSPACE, "thumbnails")
     return THUMBS_ROOT_DIR
+
+
+def _infer_char_subfolder(fname_or_vkey: str = "", char_key: str = "", pid: str = "") -> str:
+    if _sp_sws is not None:
+        return _sp_sws.infer_character_folder(fname_or_vkey, char_key=char_key, pid=pid)
+    m = re.search(r"(?:^|[_\-])(nv\d+)(?:[_\-\.]|$)", str(char_key or fname_or_vkey).lower())
+    return m.group(1) if m else "nv1"
 CHARS_DIR = os.path.join(WORKSPACE, "flow_final_pipeline", "characters")
 
 os.makedirs(FINAL_VIDEOS_DIR, exist_ok=True)
@@ -388,13 +395,21 @@ def delete_final_video(pid: str, vkey: str = "", final_video_path: str = "") -> 
     if final_video_path:
         candidates.append(os.path.normpath(final_video_path))
     if pid and vkey:
+        cf_del = _infer_char_subfolder(new_fname, char_key=char_v, pid=pid)
+        candidates.append(os.path.join(FINAL_VIDEOS_DIR, cf_del, new_fname))
         candidates.append(os.path.join(FINAL_VIDEOS_DIR, new_fname))
         candidates.append(os.path.join(pdir, new_fname))
+        candidates.append(os.path.join(FINAL_VIDEOS_DIR, cf_del, old_fname))
         candidates.append(os.path.join(FINAL_VIDEOS_DIR, old_fname))
         candidates.append(os.path.join(pdir, old_fname))
         if vkey in ("pov", "pov_v1", "v1", "nv1_v1"):
+            candidates.append(os.path.join(FINAL_VIDEOS_DIR, cf_del, f"{pid}_final.mp4"))
+            candidates.append(os.path.join(FINAL_VIDEOS_DIR, "pov", f"{pid}_final.mp4"))
+            candidates.append(os.path.join(FINAL_VIDEOS_DIR, "fashion", f"{pid}_final.mp4"))
             candidates.append(os.path.join(FINAL_VIDEOS_DIR, f"{pid}_final.mp4"))
             candidates.append(os.path.join(pdir, f"{pid}_final.mp4"))
+        for fp_sub in glob.glob(os.path.join(FINAL_VIDEOS_DIR, "*", new_fname)):
+            candidates.append(fp_sub)
 
     for cpath in candidates:
         if cpath and os.path.isfile(cpath):
@@ -479,17 +494,8 @@ def clean_product_rendered_cache(pid: str, also_delete_finals: bool = False) -> 
 
     if also_delete_finals:
         for pat in (f"{pid}_nv*_v*.mp4", f"{pid}-*-final-30s.mp4", f"{pid}_final.mp4", f"{pid}_pov.mp4"):
-            for fp in glob.glob(os.path.join(FINAL_VIDEOS_DIR, pat)):
-                try:
-                    sz = os.path.getsize(fp)
-                    os.remove(fp)
-                    removed_count += 1
-                    removed_bytes += sz
-                except OSError:
-                    pass
-        for tdir in (os.path.join(pdir, "thumbnails"), THUMBS_ROOT_DIR):
-            if os.path.isdir(tdir):
-                for fp in glob.glob(os.path.join(tdir, f"{pid}_*_thumb.jpg")):
+            for g_pat in (os.path.join(FINAL_VIDEOS_DIR, "*", pat), os.path.join(FINAL_VIDEOS_DIR, pat)):
+                for fp in glob.glob(g_pat):
                     try:
                         sz = os.path.getsize(fp)
                         os.remove(fp)
@@ -497,6 +503,17 @@ def clean_product_rendered_cache(pid: str, also_delete_finals: bool = False) -> 
                         removed_bytes += sz
                     except OSError:
                         pass
+        for tdir in (os.path.join(pdir, "thumbnails"), THUMBS_ROOT_DIR):
+            if os.path.isdir(tdir):
+                for g_pat in (os.path.join(tdir, "*", f"{pid}_*_thumb.jpg"), os.path.join(tdir, f"{pid}_*_thumb.jpg")):
+                    for fp in glob.glob(g_pat):
+                        try:
+                            sz = os.path.getsize(fp)
+                            os.remove(fp)
+                            removed_count += 1
+                            removed_bytes += sz
+                        except OSError:
+                            pass
 
     cooking_mf = os.path.join(pdir, "cooking_manifest.json")
     if os.path.isfile(cooking_mf):
@@ -579,11 +596,14 @@ def delete_unfinished_variant(
                 if os.path.isdir(d_rm):
                     shutil.rmtree(d_rm, ignore_errors=True)
             for pat in (f"{pid}_*.mp4", f"{pid}_*_thumb.jpg", f"{pid}-*.mp4"):
-                for fp in glob.glob(os.path.join(FINAL_VIDEOS_DIR, pat)):
-                    try:
-                        os.remove(fp)
-                    except OSError:
-                        pass
+                for base_rm in (FINAL_VIDEOS_DIR, THUMBS_ROOT_DIR):
+                    if os.path.isdir(base_rm):
+                        for g_pat in (os.path.join(base_rm, "*", pat), os.path.join(base_rm, pat)):
+                            for fp in glob.glob(g_pat):
+                                try:
+                                    os.remove(fp)
+                                except OSError:
+                                    pass
             sync_web_ui(force=True)
             return {"ok": True, "pid": pid, "deleted_project": True, "message": f"Đã xoá hẳn dự án dở dang {pid}."}
 
@@ -661,13 +681,14 @@ def delete_unfinished_variant(
         if os.path.isdir(tdir):
             for k_it in keys_match:
                 for pat in (f"{pid}_{k_it}.mp4", f"{pid}_{k_it}_thumb*.jpg", f"{pid}-{k_it}-final-30s.mp4"):
-                    for fp in glob.glob(os.path.join(tdir, pat)):
-                        if os.path.isfile(fp):
-                            try:
-                                os.remove(fp)
-                                removed_files.append(fp)
-                            except OSError:
-                                pass
+                    for g_pat in (os.path.join(tdir, "*", pat), os.path.join(tdir, pat)):
+                        for fp in glob.glob(g_pat):
+                            if os.path.isfile(fp):
+                                try:
+                                    os.remove(fp)
+                                    removed_files.append(fp)
+                                except OSError:
+                                    pass
 
     # Dọn trạng thái lỗi / submitted cũ trong flow_state.json và flow_refs_state.json
     st_path = os.path.join(pdir, "flow_state.json")
@@ -1034,23 +1055,39 @@ def _sync_web_ui_locked(force: bool = True):
 
                 final_filename = get_final_video_filename(pid, vkey, char_key)
                 old_final_filename = f"{pid}-{vkey}-final-30s.mp4"
-                final_in_dedicated = os.path.join(FINAL_VIDEOS_DIR, final_filename)
+                char_folder_v = _infer_char_subfolder(final_filename, char_key=char_key, pid=pid)
+                char_fv_dir = os.path.join(FINAL_VIDEOS_DIR, char_folder_v)
+                os.makedirs(char_fv_dir, exist_ok=True)
+                final_in_dedicated = os.path.join(char_fv_dir, final_filename)
+                flat_in_dedicated = os.path.join(FINAL_VIDEOS_DIR, final_filename)
                 old_in_dedicated = os.path.join(FINAL_VIDEOS_DIR, old_final_filename)
+                old_in_char_dir = os.path.join(char_fv_dir, old_final_filename)
                 final_in_pdir = os.path.join(pdir, final_filename)
                 old_in_pdir = os.path.join(pdir, old_final_filename)
 
-                # Auto-migrate legacy filename in final_videos/ -> {pid}_{nv1/nv2}_v{1/2/3}.mp4
-                if os.path.exists(old_in_dedicated) and os.path.getsize(old_in_dedicated) > 50000:
-                    if not os.path.exists(final_in_dedicated):
-                        try:
-                            shutil.move(old_in_dedicated, final_in_dedicated)
-                        except OSError:
-                            pass
-                    else:
-                        try:
-                            os.remove(old_in_dedicated)
-                        except OSError:
-                            pass
+                # Auto-migrate flat or legacy filename into final_videos/<char_folder>/{pid}_{char_v}.mp4
+                for legacy_src in (flat_in_dedicated, old_in_dedicated, old_in_char_dir):
+                    if os.path.exists(legacy_src) and os.path.getsize(legacy_src) > 50000:
+                        if not os.path.exists(final_in_dedicated):
+                            try:
+                                shutil.move(legacy_src, final_in_dedicated)
+                            except OSError:
+                                pass
+                        elif os.path.normcase(os.path.abspath(legacy_src)) != os.path.normcase(os.path.abspath(final_in_dedicated)):
+                            try:
+                                os.remove(legacy_src)
+                            except OSError:
+                                pass
+
+                if not thumb_abs:
+                    for cand_th_c in (
+                        os.path.join(_effective_thumbs_root(), char_folder_v, f"{pid}_{char_v}_thumb.jpg"),
+                        os.path.join(_effective_thumbs_root(), f"{pid}_{char_v}_thumb.jpg"),
+                    ):
+                        if os.path.exists(cand_th_c) and os.path.getsize(cand_th_c) > 5000:
+                            thumb_abs = cand_th_c
+                            has_thumb = True
+                            break
 
                 for cand_pdir in (final_in_pdir, old_in_pdir):
                     if os.path.exists(cand_pdir) and os.path.getsize(cand_pdir) > 50000:
@@ -1177,9 +1214,11 @@ def _sync_web_ui_locked(force: bool = True):
                     "seconds_per_scene": 10,
                     "video_resolution": "1080p",
                     "character_id": vcfg.get("character_id", ""),
+                    "character_key": char_folder_v,
+                    "char_folder": char_folder_v,
                     "voice_id": vcfg.get("voice_id", ""),
                     "flow_project_id": vcfg.get("project_id", ""),
-                    "output_dir": FINAL_VIDEOS_DIR,
+                    "output_dir": char_fv_dir,
                     "project_dir": pdir,
                     "status": p_status,
                     "error_msg": "" if final_exists else first_variant_err,
@@ -1357,12 +1396,20 @@ def _sync_web_ui_locked(force: bool = True):
             any_sc_failed = (f_status in ("failed_scenes", "failed_auth", "failed_upload", "failed_input_preparation")) or any(
                 str(sc.get("status") or "").startswith("failed") for sc in f_scenes
             )
-            final_vid_path = fproj.get("final_video_path") or os.path.join(FINAL_VIDEOS_DIR, f"{fpid}_final.mp4")
-            if not os.path.exists(final_vid_path):
-                alt_final = os.path.join(FINAL_VIDEOS_DIR, f"{fpid}_final_1080p_60fps.mp4")
-                if os.path.exists(alt_final):
-                    final_vid_path = alt_final
-            final_exists = os.path.exists(final_vid_path) and os.path.getsize(final_vid_path) > 50000
+            f_char_folder = _infer_char_subfolder(f"{fpid}_final.mp4", char_key=str(fproj.get("character_key") or ""), pid=fpid)
+            f_char_fv_dir = os.path.join(FINAL_VIDEOS_DIR, f_char_folder)
+            final_vid_path = str(fproj.get("final_video_path") or "").strip()
+            if not final_vid_path or not os.path.exists(final_vid_path):
+                for alt_final in (
+                    os.path.join(f_char_fv_dir, f"{fpid}_final.mp4"),
+                    os.path.join(f_char_fv_dir, f"{fpid}_final_1080p_60fps.mp4"),
+                    os.path.join(FINAL_VIDEOS_DIR, f"{fpid}_final.mp4"),
+                    os.path.join(FINAL_VIDEOS_DIR, f"{fpid}_final_1080p_60fps.mp4"),
+                ):
+                    if os.path.exists(alt_final):
+                        final_vid_path = alt_final
+                        break
+            final_exists = bool(final_vid_path and os.path.exists(final_vid_path) and os.path.getsize(final_vid_path) > 50000)
 
             any_sc_done = any(
                 os.path.exists(sc.get("output_video_path") or "") and os.path.getsize(sc.get("output_video_path") or "") > 50000
@@ -1450,6 +1497,8 @@ def _sync_web_ui_locked(force: bool = True):
                     pass
 
             thumb_candidates_f = [
+                os.path.join(_effective_thumbs_root(), f_char_folder, f"{fpid}_nv1_v1_thumb.jpg"),
+                os.path.join(_effective_thumbs_root(), f_char_folder, f"{fpid}_v1_thumb.jpg"),
                 os.path.join(_effective_thumbs_root(), f"{fpid}_nv1_v1_thumb.jpg"),
                 os.path.join(_effective_thumbs_root(), f"{fpid}_v1_thumb.jpg"),
                 os.path.join(mirror_pdir, "thumbnails", f"{fpid}_nv1_v1_thumb.jpg"),
@@ -1488,9 +1537,11 @@ def _sync_web_ui_locked(force: bool = True):
                 "seconds_per_scene": 8,
                 "video_resolution": "1080p",
                 "character_id": "nv5_fashion",
+                "character_key": f_char_folder,
+                "char_folder": f_char_folder,
                 "voice_id": "",
                 "flow_project_id": fproj.get("flow_project_id") or "",
-                "output_dir": FINAL_VIDEOS_DIR,
+                "output_dir": f_char_fv_dir,
                 "project_dir": fdir,
                 "status": "done" if final_exists else ("failed" if any_sc_failed else ("vid_gen" if (is_f_running or any_sc_done) else "queued")),
                 "error_msg": fproj.get("status_message") if any_sc_failed else "",

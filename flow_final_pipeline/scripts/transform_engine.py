@@ -1447,12 +1447,14 @@ def run(folder, state, runner=None):
         demo = demo_video_path(state["preset"], state.get("template_code"))
         export(clips, demo if state["music"] else None, final, preset=state["preset"], transition_style=state.get("transition_style", ""))
         state["final"] = media(final)
+        tr_char_key = str(state.get("character_key") or state.get("character") or "nv5").strip().lower() or "nv5"
+        tr_vkey = f"{tr_char_key}_v1" if tr_char_key.startswith("nv") else "nv5_v1"
         update("Đang tự động tạo Ảnh Thumbnail AI và ghép 0.1s đầu video.")
         try:
             import engine_settings_manager as _esm
             th_res = _esm.ensure_project_variant_thumbnail_and_inject(
                 state["id"],
-                vkey="nv1_v1",
+                vkey=tr_vkey,
                 final_video_path=str(final),
                 log_cb=lambda m: update(m),
             )
@@ -1464,9 +1466,11 @@ def run(folder, state, runner=None):
         except Exception as ex_th:
             update(f"Bỏ qua tự tạo thumbnail: {ex_th}")
         try:
-            fv_dir = Path(FINAL_VIDEOS_DIR)
-            fv_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(final, fv_dir / f"{state['id']}_{state['preset']}_final.mp4")
+            fv_sub = Path(FINAL_VIDEOS_DIR) / tr_char_key
+            fv_sub.mkdir(parents=True, exist_ok=True)
+            dst_tr_fv = fv_sub / f"{state['id']}_{state['preset']}_final.mp4"
+            shutil.copy2(final, dst_tr_fv)
+            state["final_video_path"] = str(dst_tr_fv)
         except OSError:
             pass
         state.pop("resume_existing", None)
@@ -1519,15 +1523,25 @@ def project_view(folder, state=None):
     before_img = folder / "before_2k.jpg"
     reveal = folder / "reveal_2k.jpg"
     reference_images = [str(p) for p in (char_image, product_image, before_img, reveal) if p.is_file()]
+    tr_char_folder = str(state.get("character_key") or state.get("character") or "nv5").strip().lower() or "nv5"
+    if not re.match(r"^nv\d+$", tr_char_folder):
+        tr_char_folder = "nv5"
+    tr_char_v = f"{tr_char_folder}_v1"
     real_thumb = ""
     for th_cand in (
         Path(str(state.get("thumbnail_path") or "")) if state.get("thumbnail_path") else None,
+        folder / "thumbnails" / f"{pid}_{tr_char_v}_thumb.jpg",
         folder / "thumbnails" / f"{pid}_nv1_v1_thumb.jpg",
+        Path(THUMBS_ROOT_DIR) / tr_char_folder / f"{pid}_{tr_char_v}_thumb.jpg",
+        Path(THUMBS_ROOT_DIR) / tr_char_folder / f"{pid}_nv1_v1_thumb.jpg",
+        Path(THUMBS_ROOT_DIR) / f"{pid}_{tr_char_v}_thumb.jpg",
         Path(THUMBS_ROOT_DIR) / f"{pid}_nv1_v1_thumb.jpg",
     ):
         if th_cand and th_cand.is_file() and th_cand.stat().st_size > 1000:
             real_thumb = str(th_cand)
             break
+    central_tr_final = Path(FINAL_VIDEOS_DIR) / tr_char_folder / f"{pid}_{preset_key}_final.mp4"
+    display_final = central_tr_final if (done and central_tr_final.is_file()) else final
     st_raw = str(state.get("status") or "")
     prod_status = (
         "done" if done
@@ -1544,12 +1558,14 @@ def project_view(folder, state=None):
         progress_pct = min(95, 5 + 15 * min(3, done_refs_cnt) + 20 * done_scenes_cnt)
     else:
         progress_pct = 0
-    product = {"id": pid + "_nv1_v1", "vkey": "nv1_v1", "product_name": name,
+    product = {"id": pid + f"_{tr_char_v}", "vkey": tr_char_v, "char_v_code": tr_char_v,
+               "character_key": tr_char_folder, "char_folder": tr_char_folder,
+               "product_name": name,
                "status": prod_status,
                "product_image_path": str(product_image), "primary_product_image_path": str(product_image),
                "character_image_path": str(char_image) if char_image.is_file() else "",
                "thumbnail_path": real_thumb or (str(reveal) if reveal.is_file() else ""), "has_thumbnail": bool(real_thumb),
-               "final_video_path": str(final) if done else "", "output_dir": str(folder),
+               "final_video_path": str(display_final) if done else "", "output_dir": str(Path(FINAL_VIDEOS_DIR) / tr_char_folder),
                "scenes": scenes, "num_scenes": 2, "seconds_per_scene": 8, "duration_sec": 16, "aspect": "9:16"}
     settings = {"num_scenes": 2, "seconds_per_scene": 8, "aspect": "9:16", "video_resolution": "1080p",
                 "img_model": state["image_provider"], "vid_model": str(state.get("video_model") or DEFAULT_VIDEO_MODEL), "has_subtitles": False}

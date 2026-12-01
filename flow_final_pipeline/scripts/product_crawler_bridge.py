@@ -534,9 +534,16 @@ def list_all_products_store() -> dict:
 
         final_videos = []
         if os.path.isdir(FINAL_VIDEOS_DIR):
-            for fp in sorted(glob.glob(os.path.join(FINAL_VIDEOS_DIR, f"{pid}_*.mp4"))):
-                if os.path.isfile(fp) and os.path.getsize(fp) > 50000:
-                    final_videos.append(fp)
+            seen_fv_names = set()
+            for pat_fv in (
+                os.path.join(FINAL_VIDEOS_DIR, "*", f"{pid}_*.mp4"),
+                os.path.join(FINAL_VIDEOS_DIR, f"{pid}_*.mp4"),
+            ):
+                for fp in sorted(glob.glob(pat_fv)):
+                    bname_fv = os.path.basename(fp).lower()
+                    if bname_fv not in seen_fv_names and os.path.isfile(fp) and os.path.getsize(fp) > 50000:
+                        seen_fv_names.add(bname_fv)
+                        final_videos.append(fp)
 
         primary_refs = prompts_data.get("primary_product_refs") or []
         primary_img_path = ""

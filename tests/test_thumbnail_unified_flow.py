@@ -334,7 +334,8 @@ class TestThumbnailUnifiedFlow(unittest.TestCase):
                     batch_res = esm.generate_thumbnails_for_all_variants(p)
                     self.assertTrue(batch_res["ok"], (p, batch_res))
                     self.assertEqual(batch_res["success_count"], 1)
-                    self.assertTrue(os.path.isfile(thumbs_dir / f"{p}_{vk}_thumb.jpg"))
+                    expected_sub = "pov" if vk == "pov" else "nv1"
+                    self.assertTrue(os.path.isfile(thumbs_dir / expected_sub / f"{p}_{vk}_thumb.jpg"))
 
                 # Manifests updated
                 self.assertTrue(json.loads((t_dir / "transform.json").read_text(encoding="utf-8")).get("thumbnail_path"))

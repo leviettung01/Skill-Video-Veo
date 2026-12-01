@@ -137,7 +137,7 @@ class CookingContractTests(unittest.TestCase):
         if not shutil.which('ffmpeg'):
             self.skipTest('ffmpeg not installed')
         test_pid = 'qa_offline_ffmpeg_cook_test'
-        final_out = cooking.ROOT / 'final_videos' / f'{test_pid}_final.mp4'
+        final_out = cooking._effective_final_videos_dir() / 'pov' / f'{test_pid}_final.mp4'
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / 'space folder'
             folder.mkdir(parents=True)

@@ -1752,7 +1752,13 @@ def execute_flow_generation_node(
 
         info_2k = ensure_image_is_2k(out_img_path)
         if node.get("auto_download"):
-            dl_copy = os.path.join(FINAL_VIDEOS_DIR, os.path.basename(out_img_path))
+            dl_img_dir = (
+                _sp.get_character_thumbnails_dir("workflow", create=True)
+                if _sp is not None
+                else os.path.join(WORKFLOW_OUTPUTS_DIR, "downloads")
+            )
+            os.makedirs(dl_img_dir, exist_ok=True)
+            dl_copy = os.path.join(dl_img_dir, os.path.basename(out_img_path))
             try:
                 shutil.copy2(out_img_path, dl_copy)
             except Exception:
@@ -2086,7 +2092,9 @@ def execute_flow_generation_node(
         return {"ok": False, "error": "Hết thời gian chờ (timeout) mà video chưa tải xong."}
 
     if node.get("auto_download"):
-        dl_copy = os.path.join(FINAL_VIDEOS_DIR, os.path.basename(out_vid_path))
+        wf_vid_dir = os.path.join(FINAL_VIDEOS_DIR, "workflow")
+        os.makedirs(wf_vid_dir, exist_ok=True)
+        dl_copy = os.path.join(wf_vid_dir, os.path.basename(out_vid_path))
         try:
             shutil.copy2(out_vid_path, dl_copy)
         except Exception:
@@ -2270,9 +2278,18 @@ def execute_single_node_in_context(
     # 6. Node `auto_download`
     if ntype == "auto_download":
         copied = []
+        wf_vid_dir = os.path.join(FINAL_VIDEOS_DIR, "workflow")
+        wf_img_dir = (
+            _sp.get_character_thumbnails_dir("workflow", create=True)
+            if _sp is not None
+            else os.path.join(WORKFLOW_OUTPUTS_DIR, "downloads")
+        )
         for mp in upstream_media_paths:
             if os.path.exists(mp):
-                dst = os.path.join(FINAL_VIDEOS_DIR, os.path.basename(mp))
+                is_img_mp = str(mp).lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+                target_dl_dir = wf_img_dir if is_img_mp else wf_vid_dir
+                os.makedirs(target_dl_dir, exist_ok=True)
+                dst = os.path.join(target_dl_dir, os.path.basename(mp))
                 try:
                     shutil.copy2(mp, dst)
                     copied.append(dst)
@@ -2283,7 +2300,7 @@ def execute_single_node_in_context(
             "status": "done",
             "media_paths": copied or upstream_media_paths,
             "primary_path": (copied or upstream_media_paths or [""])[0],
-            "message": f"Đã tự động lưu {len(copied)} file vào final_videos/",
+            "message": f"Đã tự động lưu {len(copied)} file vào thư mục workflow riêng!",
         }
 
     # 7. Các Node Tạo Ảnh / Video (`generate`, `gpt_image`, `grok_generate`, `gemini_generate`)
@@ -2890,7 +2907,9 @@ def export_workflow_timeline_mp4_ffmpeg(clips: list, wf_name: str = "Workflow_Ti
 
     safe_name = re.sub(r"[^a-zA-Z0-9_\-]+", "_", str(wf_name or "Workflow_Timeline")).strip("_")
     fname = out_filename if out_filename else f"{safe_name}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
-    out_mp4 = os.path.join(FINAL_VIDEOS_DIR, fname)
+    wf_tl_dir = os.path.join(FINAL_VIDEOS_DIR, "workflow")
+    os.makedirs(wf_tl_dir, exist_ok=True)
+    out_mp4 = os.path.join(wf_tl_dir, os.path.basename(fname))
 
     if len(valid_clips) == 1:
         shutil.copy2(valid_clips[0][0], out_mp4)

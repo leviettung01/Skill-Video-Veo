@@ -78,6 +78,7 @@ THUMBNAIL_PRESETS = THUMBNAIL_TEMPLATES
 DEFAULT_ENGINE_SETTINGS = {
     # 0. Thư mục gốc lưu trữ dữ liệu Output (Video Final, Ảnh Ref/Thumbnail, Dự Án)
     "output_root_dir": "",
+    "organize_by_character": True,
     # 1. Đa luồng & Đa tài khoản Google Flow / Google Vids Web
     "video_provider": "google_flow",  # 'google_flow' (aisandbox-pa + Voice UUID) | 'google_vids' (docs.google.com/videos Omni 1080p • Zero reCAPTCHA)
     "google_vids_model": "omni",  # 'omni' (Model 12 • Lên tới 15s 1080p) | 'veo_3_1' (Model 9)
@@ -1103,12 +1104,20 @@ def _get_fashion_project_live_progress(pid: str, fjson_path: str) -> dict:
     is_running = (f_status in ("running_flow", "preparing", "retrying_auto")) or any(
         str(sc.get("status") or "") in active_sc_states for sc in f_scenes
     )
-    final_vid_path = fproj.get("final_video_path") or os.path.join(FINAL_VIDEOS_DIR, f"{pid}_final.mp4")
-    if not os.path.exists(final_vid_path):
-        alt_final = os.path.join(FINAL_VIDEOS_DIR, f"{pid}_final_1080p_60fps.mp4")
-        if os.path.exists(alt_final):
-            final_vid_path = alt_final
-    final_done = os.path.isfile(final_vid_path) and os.path.getsize(final_vid_path) > 50000
+    final_vid_path = str(fproj.get("final_video_path") or "").strip()
+    if not final_vid_path or not os.path.exists(final_vid_path):
+        if _sp is not None:
+            final_vid_path = (
+                _sp.find_existing_final_video(f"{pid}_final.mp4", pid=pid, min_bytes=50000)
+                or _sp.find_existing_final_video(f"{pid}_final_1080p_60fps.mp4", pid=pid, min_bytes=50000)
+            )
+        else:
+            final_vid_path = os.path.join(FINAL_VIDEOS_DIR, f"{pid}_final.mp4")
+            if not os.path.exists(final_vid_path):
+                alt_final = os.path.join(FINAL_VIDEOS_DIR, f"{pid}_final_1080p_60fps.mp4")
+                if os.path.exists(alt_final):
+                    final_vid_path = alt_final
+    final_done = bool(final_vid_path and os.path.isfile(final_vid_path) and os.path.getsize(final_vid_path) > 50000)
 
     room_char_abs = (fproj.get("char_sheet_2k") or {}).get("path") or (fproj.get("base_char_2k") or {}).get("path") or ""
     done_refs = int(bool(room_char_abs and os.path.isfile(room_char_abs)))
@@ -1377,7 +1386,10 @@ def get_project_live_progress(pid: str) -> dict:
                     done_thumbs += 1
 
                 final_fname = f"{pid}_{char_v}.mp4"
-                final_ok = os.path.isfile(os.path.join(FINAL_VIDEOS_DIR, final_fname)) and os.path.getsize(os.path.join(FINAL_VIDEOS_DIR, final_fname)) > 50000
+                if _sp is not None:
+                    final_ok = bool(_sp.find_existing_final_video(final_fname, char_key=char_v, pid=pid, min_bytes=50000))
+                else:
+                    final_ok = os.path.isfile(os.path.join(FINAL_VIDEOS_DIR, final_fname)) and os.path.getsize(os.path.join(FINAL_VIDEOS_DIR, final_fname)) > 50000
                 if final_ok:
                     done_finals += 1
 
@@ -1636,14 +1648,21 @@ def stop_running_pipeline(pid: str) -> dict:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def get_variant_thumbnail_path(pid: str, char_v: str) -> str:
-    """Tìm đường dẫn file ảnh Thumbnail của 1 video ({pid}_{char_v}_thumb.jpg)."""
+    """Tìm đường dẫn file ảnh Thumbnail của 1 video ({pid}_{char_v}_thumb.jpg) trong thumbnails/<char>/ hoặc project."""
     pdir_thumbs = os.path.join(PROJECTS_DIR, pid, "thumbnails")
+    bname_th = f"{pid}_{char_v}_thumb.jpg"
+    cf_th = _sp.infer_character_folder(bname_th, char_key=char_v, pid=pid) if _sp is not None else "nv1"
     for cand in (
-        os.path.join(THUMBS_ROOT_DIR, f"{pid}_{char_v}_thumb.jpg"),
-        os.path.join(pdir_thumbs, f"{pid}_{char_v}_thumb.jpg"),
+        os.path.join(THUMBS_ROOT_DIR, cf_th, bname_th),
+        os.path.join(pdir_thumbs, bname_th),
+        os.path.join(THUMBS_ROOT_DIR, bname_th),
     ):
         if os.path.isfile(cand) and os.path.getsize(cand) > 5000:
             return cand
+    if _sp is not None and os.path.normcase(os.path.abspath(THUMBS_ROOT_DIR)) == os.path.normcase(os.path.abspath(_sp.get_thumbnails_dir())):
+        found_th = _sp.find_existing_thumbnail(bname_th, char_key=char_v, pid=pid, extra_dirs=[pdir_thumbs], min_bytes=5000)
+        if found_th:
+            return found_th
     return ""
 
 
@@ -1961,11 +1980,11 @@ def build_thumbnail_prompt_for_variant(
     # Frame provides scene identity, not a finished thumbnail to overlay.
     scene_ref = ''
     vid_candidates = [
-        os.path.join(FINAL_VIDEOS_DIR, f'{pid}_{char_v}.mp4'),
+        _sp.find_existing_final_video(f'{pid}_{char_v}.mp4', char_key=char_v, pid=pid, min_bytes=10000) if _sp is not None else os.path.join(FINAL_VIDEOS_DIR, f'{pid}_{char_v}.mp4'),
         str(prod_obj.get("final_video_path") or ""),
         _resolve_ws_file(str(cdata.get("final_video_path") or "")),
         _resolve_ws_file(str(fdata.get("final_video_path") or "")),
-        os.path.join(FINAL_VIDEOS_DIR, f'{pid}_final.mp4'),
+        _sp.find_existing_final_video(f'{pid}_final.mp4', char_key=char_v, pid=pid, min_bytes=10000) if _sp is not None else os.path.join(FINAL_VIDEOS_DIR, f'{pid}_final.mp4'),
         os.path.join(pdir, "video_final.mp4"),
     ]
     video_path = next((vp for vp in vid_candidates if vp and os.path.isfile(vp) and os.path.getsize(vp) > 10000), "")
@@ -3075,14 +3094,22 @@ def _render_thumbnails_via_google_flow_batch(items: list) -> dict:
 
 
 def _resolve_final_video_candidate(pid: str, char_v: str, pdir: str, meta_final: str = "") -> str:
-    """Locate the rendered final MP4 for a project variant across standard and specialized project folders."""
-    for cand in (
+    """Locate the rendered final MP4 for a project variant across per-character and specialized project folders."""
+    cf_fv = _sp.infer_character_folder(f"{pid}_{char_v}.mp4", char_key=char_v, pid=pid) if _sp is not None else "nv1"
+    candidates = [
         meta_final,
         os.path.join(pdir, "video_final.mp4"),
+        os.path.join(FINAL_VIDEOS_DIR, cf_fv, f"{pid}_{char_v}.mp4"),
+        os.path.join(FINAL_VIDEOS_DIR, cf_fv, f"{pid}_final.mp4"),
         os.path.join(FINAL_VIDEOS_DIR, f"{pid}_{char_v}.mp4"),
         os.path.join(FINAL_VIDEOS_DIR, f"{pid}_final.mp4"),
         os.path.join(FINAL_VIDEOS_DIR, f"{pid}.mp4"),
-    ):
+    ]
+    if os.path.isdir(FINAL_VIDEOS_DIR):
+        for fn_c in (f"{pid}_{char_v}.mp4", f"{pid}_final.mp4"):
+            for sub_m in glob.glob(os.path.join(FINAL_VIDEOS_DIR, "*", fn_c)):
+                candidates.append(sub_m)
+    for cand in candidates:
         if cand and os.path.isfile(cand) and os.path.getsize(cand) > 10000:
             return cand
     return str(meta_final or "")
@@ -3192,7 +3219,9 @@ def generate_thumbnail_for_variant(
 
     out_thumb_proj = os.path.join(pdir_thumbs, f"{pid}_{char_v}_thumb.jpg")
     raw2k_proj = os.path.join(pdir_thumbs, f"{pid}_{char_v}_thumb_raw2k.jpg")
-    out_thumb_central = os.path.join(THUMBS_ROOT_DIR, f"{pid}_{char_v}_thumb.jpg")
+    cf_th_out = _sp.infer_character_folder(f"{pid}_{char_v}_thumb.jpg", char_key=char_v, pid=pid) if _sp is not None else "nv1"
+    os.makedirs(os.path.join(THUMBS_ROOT_DIR, cf_th_out), exist_ok=True)
+    out_thumb_central = os.path.join(THUMBS_ROOT_DIR, cf_th_out, f"{pid}_{char_v}_thumb.jpg")
 
     generated_ok = False
     used_engine = prov
@@ -3329,16 +3358,10 @@ def generate_thumbnail_for_variant(
                    'references': meta['reference_images']}, receipt, ensure_ascii=False, indent=2)
     shutil.copy2(out_thumb_proj, out_thumb_central)
 
-    # Nếu Video Final đã có sẵn và bật inject_01s -> ghép ngay 0.1s vào đầu Video Final + lưu kèm ảnh bìa cùng thư mục output!
+    # Nếu Video Final đã có sẵn và bật inject_01s -> ghép ngay 0.1s vào đầu Video Final (KHÔNG copy ảnh thumbnail sang thư mục final_videos!)
     final_mp4 = _resolve_final_video_candidate(pid, char_v, pdir, meta.get("final_video_path") or "")
     injected_info = None
     if final_mp4 and os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 10000:
-        try:
-            sidecar_jpg = os.path.splitext(final_mp4)[0] + "_thumb.jpg"
-            if os.path.abspath(sidecar_jpg) != os.path.abspath(out_thumb_central):
-                shutil.copy2(out_thumb_central, sidecar_jpg)
-        except Exception:
-            pass
         if inject_01s:
             injected_info = inject_thumbnail_01s_into_video(final_mp4, out_thumb_central, duration_sec=dur_01s)
     injected_ok = bool(injected_info and injected_info.get("ok"))
@@ -3474,7 +3497,9 @@ def generate_thumbnails_for_all_variants(
             tpl_obj = get_template_by_id(meta.get("template_id") or preset_id)
             out_thumb_proj = it["out_thumb_proj"]
             raw2k_proj = os.path.join(pdir_thumbs, f"{pid}_{char_v}_thumb_raw2k.jpg")
-            out_thumb_central = os.path.join(THUMBS_ROOT_DIR, f"{pid}_{char_v}_thumb.jpg")
+            cf_th_b = _sp.infer_character_folder(f"{pid}_{char_v}_thumb.jpg", char_key=char_v, pid=pid) if _sp is not None else "nv1"
+            os.makedirs(os.path.join(THUMBS_ROOT_DIR, cf_th_b), exist_ok=True)
+            out_thumb_central = os.path.join(THUMBS_ROOT_DIR, cf_th_b, f"{pid}_{char_v}_thumb.jpg")
             ok_fl, eng_fl, err_fl = outcomes.get(vk, (False, "", "Lỗi không xác định"))
             if ok_fl and os.path.isfile(out_thumb_proj) and os.path.getsize(out_thumb_proj) > 5000:
                 try:
@@ -3624,25 +3649,30 @@ def ensure_project_variant_thumbnail_and_inject(
     pdir = os.path.join(PROJECTS_DIR, pid)
     thumb_path = str(res.get("thumbnail_path") or res.get("project_thumbnail_path") or "").strip()
     if not thumb_path or not os.path.isfile(thumb_path):
-        for cand in (
-            os.path.join(pdir, "thumbnails", f"{pid}_{vkey}_thumb.jpg"),
-            os.path.join(THUMBS_ROOT_DIR, f"{pid}_{vkey}_thumb.jpg"),
-        ):
-            if os.path.isfile(cand) and os.path.getsize(cand) > 5000:
-                thumb_path = cand
-                res["thumbnail_path"] = cand
+        if _sp is not None:
+            found_th_v = _sp.find_existing_thumbnail(
+                f"{pid}_{vkey}_thumb.jpg",
+                char_key=vkey,
+                pid=pid,
+                extra_dirs=[os.path.join(pdir, "thumbnails")],
+                min_bytes=5000,
+            )
+            if found_th_v:
+                thumb_path = found_th_v
+                res["thumbnail_path"] = found_th_v
                 res["ok"] = True
-                break
+        if not thumb_path or not os.path.isfile(thumb_path):
+            for cand in (
+                os.path.join(pdir, "thumbnails", f"{pid}_{vkey}_thumb.jpg"),
+                os.path.join(THUMBS_ROOT_DIR, f"{pid}_{vkey}_thumb.jpg"),
+            ):
+                if os.path.isfile(cand) and os.path.getsize(cand) > 5000:
+                    thumb_path = cand
+                    res["thumbnail_path"] = cand
+                    res["ok"] = True
+                    break
 
     target_video = _resolve_final_video_candidate(pid, vkey, pdir, final_video_path or res.get("final_video_path") or "")
-    if thumb_path and os.path.isfile(thumb_path) and target_video and os.path.isfile(target_video):
-        try:
-            sidecar_jpg = os.path.splitext(target_video)[0] + "_thumb.jpg"
-            if os.path.abspath(sidecar_jpg) != os.path.abspath(thumb_path):
-                shutil.copy2(thumb_path, sidecar_jpg)
-                res["sidecar_thumbnail_path"] = sidecar_jpg
-        except Exception:
-            pass
     if want_inject and thumb_path and os.path.isfile(thumb_path) and target_video and os.path.isfile(target_video):
         try:
             inj = inject_thumbnail_01s_into_video(target_video, thumb_path, duration_sec=dur_01s)

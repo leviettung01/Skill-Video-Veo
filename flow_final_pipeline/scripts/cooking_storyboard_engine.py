@@ -1057,7 +1057,7 @@ def build_cooking_final_video(project_id, folder, manifest, save_cb=None):
     else:
         filters.append(f"{concat_inputs}concat=n={len(clips)}:v=1:a=1[v][a]")
 
-    final = _effective_final_videos_dir() / f'{project_id}_final.mp4'
+    final = _effective_final_videos_dir() / 'pov' / f'{project_id}_final.mp4'
     final.parent.mkdir(parents=True, exist_ok=True)
     temporary_final = folder / 'cooking_final_encoding.mp4'
 
@@ -1084,7 +1084,7 @@ def build_cooking_final_video(project_id, folder, manifest, save_cb=None):
     if ff_res.returncode != 0:
         err_tail = '\n'.join((ff_res.stderr or '').strip().splitlines()[-6:]) or f'exit code {ff_res.returncode}'
         raise RuntimeError(f'Lỗi FFmpeg ghép Video Nấu Ăn: {err_tail[:280]}')
-    temporary_final.replace(final)
+    shutil.move(str(temporary_final), str(final))
     final_dur, _ = _probe_media_info(final)
     manifest['status'] = 'done'
     manifest['final_video_path'] = str(final)

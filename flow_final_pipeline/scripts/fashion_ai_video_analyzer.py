@@ -1715,7 +1715,9 @@ def render_fashion_postprod_final_video(
         return {"ok": False, "error": "Không tìm thấy hoặc không thể tạo file video cho các phân cảnh."}
 
     local_final_mp4 = os.path.join(proj_dir, f"{project_id_slug}_final_1080p_24fps.mp4")
-    export_final_mp4 = os.path.join(final_videos_dir, f"{project_id_slug}_final.mp4")
+    fash_sub_dir = os.path.join(final_videos_dir, "fashion")
+    os.makedirs(fash_sub_dir, exist_ok=True)
+    export_final_mp4 = os.path.join(fash_sub_dir, f"{project_id_slug}_final.mp4")
     master_aud = manifest.get("master_audio_path") or ""
     ref_vid_path = (manifest.get("reference_video") or {}).get("path") or ""
     aud_src = master_aud if (master_aud and os.path.exists(master_aud)) else ref_vid_path

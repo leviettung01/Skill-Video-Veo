@@ -168,7 +168,7 @@ class TestConfigurableOutputStorage(unittest.TestCase):
             ):
                 bf.main()
 
-            self.assertTrue((finals_dir / "888001_nv1_v1.mp4").is_file())
+            self.assertTrue((finals_dir / "nv1" / "888001_nv1_v1.mp4").is_file())
 
 
 if __name__ == "__main__":

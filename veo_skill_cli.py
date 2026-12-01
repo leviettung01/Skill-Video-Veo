@@ -1276,6 +1276,14 @@ class MultiThreadSkillRunner:
 
         if not final_path.is_file():
             shutil.copy2(video_paths[0], final_path)
+        try:
+            if _sp_cli is not None and Path(PROJECTS_DIR).resolve() == Path(_sp_cli.get_projects_dir()).resolve():
+                ck_cli = str(prod.get("character_key") or prod.get("character_id") or prod.get("char_v_code") or "").strip()
+                central_cli = Path(_sp_cli.get_final_video_output_path(final_path.name, char_key=ck_cli, pid=project_id))
+                shutil.copy2(final_path, central_cli)
+                return str(central_cli.resolve())
+        except Exception:
+            pass
         return str(final_path.resolve())
 
     def run_single_product(self, project_id: str, product_id: str, max_scene_workers: Optional[int] = None) -> Dict[str, Any]:

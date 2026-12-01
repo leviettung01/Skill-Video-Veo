@@ -401,15 +401,21 @@ def main():
     try:
         ws_root = os.path.dirname(os.path.dirname(base))
         final_videos_dir = os.path.join(ws_root, "final_videos")
+        char_folder_bf = ""
         try:
             import storage_paths as _sp_bf
+            char_hint_bf = str(spec.get("character") or spec.get("char_v") or "").strip()
+            pid_hint_bf = os.path.basename(base)
+            char_folder_bf = _sp_bf.infer_character_folder(out_rel, char_key=char_hint_bf, pid=pid_hint_bf)
             if os.path.normcase(os.path.abspath(os.path.dirname(base))) == os.path.normcase(os.path.abspath(_sp_bf.get_projects_dir())):
                 final_videos_dir = _sp_bf.get_final_videos_dir()
         except Exception:
-            pass
+            m_nv_bf = re.search(r"(?:^|[_\-])(nv\d+)(?:[_\-\.]|$)", str(out_rel).lower())
+            char_folder_bf = m_nv_bf.group(1) if m_nv_bf else "nv1"
         if os.path.basename(os.path.dirname(base)).lower() == "projects" or os.path.exists(final_videos_dir):
-            os.makedirs(final_videos_dir, exist_ok=True)
-            dst_central = os.path.join(final_videos_dir, out_rel)
+            target_fv_dir = os.path.join(final_videos_dir, char_folder_bf) if char_folder_bf else final_videos_dir
+            os.makedirs(target_fv_dir, exist_ok=True)
+            dst_central = os.path.join(target_fv_dir, os.path.basename(out_rel))
             shutil.copy2(tmp_out, dst_central)
             try:
                 os.remove(tmp_out)
@@ -420,7 +426,7 @@ def main():
     except Exception as e:
         print("WARN copying to final_videos:", e)
 
-    # Auto-generate AI Thumbnail & inject 0.1s intro frame into Final Video
+    # Auto-generate AI Thumbnail & inject 0.1s intro frame into Final Video (thumbnails saved strictly in thumbnails/<char>/)
     if _esm is not None and (inject_existing_thumb_only or (auto_gen_thumb and not skip_auto_thumb)):
         try:
             pid_dir = os.path.basename(base)
@@ -457,9 +463,14 @@ def main():
                         if inj_bf and inj_bf.get("ok"):
                             print(f"THUMB_INJECT_OK: {ex_th} (duration={dur_01s_bf}s)")
                     try:
-                        sidecar_th = os.path.splitext(dst_central)[0] + "_thumb.jpg"
-                        if os.path.abspath(sidecar_th) != os.path.abspath(ex_th):
-                            shutil.copy2(ex_th, sidecar_th)
+                        import storage_paths as _sp_th_bf
+                        central_th = _sp_th_bf.get_central_thumbnail_output_path(
+                            os.path.splitext(os.path.basename(dst_central))[0] + "_thumb.jpg",
+                            char_key=char_v_sp,
+                            pid=pid_dir,
+                        )
+                        if os.path.abspath(central_th) != os.path.abspath(ex_th):
+                            shutil.copy2(ex_th, central_th)
                     except Exception:
                         pass
             else:
@@ -471,13 +482,6 @@ def main():
                 )
                 if res_th.get("ok"):
                     th_p = str(res_th.get("thumbnail_path") or res_th.get("project_thumbnail_path") or "").strip()
-                    if th_p and os.path.isfile(th_p) and os.path.isfile(dst_central):
-                        try:
-                            sidecar_th = os.path.splitext(dst_central)[0] + "_thumb.jpg"
-                            if os.path.abspath(sidecar_th) != os.path.abspath(th_p):
-                                shutil.copy2(th_p, sidecar_th)
-                        except Exception:
-                            pass
                     print(f"THUMB_OK: {th_p} (injected_01s={res_th.get('injected_01s')})")
         except Exception as th_err:
             print("WARN generating/injecting thumbnail:", th_err)

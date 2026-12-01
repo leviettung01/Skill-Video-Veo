@@ -1090,8 +1090,13 @@ def check_and_queue_ffmpeg(ffmpeg_pool, ffmpeg_futures, pid, pdir, v_key, scenes
     with STATE_LOCK:
         if key in FFMPEG_SUBMITTED:
             return
-        final_mp4 = os.path.join(FINAL_VIDEOS_DIR, get_final_video_filename(pid, v_key))
-        if os.path.exists(final_mp4) and os.path.getsize(final_mp4) > 50000:
+        final_fname_q = get_final_video_filename(pid, v_key)
+        final_mp4 = (
+            _sp.find_existing_final_video(final_fname_q, char_key=v_key, pid=pid, min_bytes=50000)
+            if _sp is not None
+            else os.path.join(FINAL_VIDEOS_DIR, final_fname_q)
+        )
+        if final_mp4 and os.path.exists(final_mp4) and os.path.getsize(final_mp4) > 50000:
             FFMPEG_SUBMITTED.add(key)
             return
         all_ready = all(
@@ -4484,8 +4489,14 @@ def main():
         done_v_e = sum(
             1
             for vk_e in vids_e
-            if os.path.isfile(os.path.join(FINAL_VIDEOS_DIR, get_final_video_filename(pid_end, vk_e)))
-            and os.path.getsize(os.path.join(FINAL_VIDEOS_DIR, get_final_video_filename(pid_end, vk_e))) > 50000
+            if (
+                bool(_sp.find_existing_final_video(get_final_video_filename(pid_end, vk_e), char_key=vk_e, pid=pid_end, min_bytes=50000))
+                if _sp is not None
+                else (
+                    os.path.isfile(os.path.join(FINAL_VIDEOS_DIR, get_final_video_filename(pid_end, vk_e)))
+                    and os.path.getsize(os.path.join(FINAL_VIDEOS_DIR, get_final_video_filename(pid_end, vk_e))) > 50000
+                )
+            )
         )
         sc_errs_e = st_end.get("scene_errors") if isinstance(st_end.get("scene_errors"), dict) else {}
         fail_n_e = len(sc_errs_e)

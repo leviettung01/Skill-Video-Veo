@@ -3025,10 +3025,13 @@
             onclick="renderMatrixOverview(true, 'active')">📦 Có Video + File Render</button>
           <button class="btn btn-xs btn-outline" id="btnMatrixModeAll" onclick="renderMatrixOverview(true, 'all')">🗂️
             Tất cả Dự án</button>
-          <button class="btn btn-xs btn-amber" onclick="openFolder('final_videos')">📂 Mở Folder Video Final</button>
+          <button class="btn btn-xs btn-amber" onclick="openFolder(STATE.matrixCharFilter && STATE.matrixCharFilter !== 'all' ? ('final_videos/' + STATE.matrixCharFilter) : 'final_videos')" id="btnMatrixOpenVideoFolder">📂 Mở Folder Video Final</button>
+          <button class="btn btn-xs btn-outline" style="border-color:rgba(244,114,182,0.5); color:#f9a8d4;" onclick="openFolder(STATE.matrixCharFilter && STATE.matrixCharFilter !== 'all' ? ('thumbnails/' + STATE.matrixCharFilter) : 'thumbnails')" id="btnMatrixOpenThumbFolder">🖼️ Mở Folder Thumbnail</button>
+          <button class="btn btn-xs btn-outline" style="border-color:rgba(16,185,129,0.55); color:#6ee7b7; background:rgba(16,185,129,0.12);" onclick="organizeVideosByCharacter(STATE.matrixCharFilter || 'all')" title="Dời toàn bộ Video Final và Ảnh Thumbnail vào thư mục riêng của từng nhân vật (và dọn ảnh thumbnail lạc trong Video Final)">🗂️ Tách Folder Theo NV</button>
           <button class="btn btn-xs btn-primary" onclick="renderMatrixOverview(true)">🔄 Làm Mới</button>
         </div>
       </div>
+      <div id="matrixCharFilterBar" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:8px 14px; background:rgba(9,13,22,0.88); border-bottom:1px solid var(--border);"></div>
       <div class="matrix-scroll" id="matrixContainer"></div>
     </section>
 
@@ -3743,7 +3746,7 @@
           style="margin-top:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-outline"
-              onclick="openFolderEncoded(encodeURIComponent('final_videos/thumbnails'))">📂 Mở Thư Mục Ảnh
+              onclick="openFolder('thumbnails')">📂 Mở Thư Mục Ảnh
               Thumbnail</button>
             <button class="btn btn-outline"
               onclick="openFolderEncoded(encodeURIComponent('Template/Thumbnail_Templates/samples'))">🖼️ Mở Thư Mục Ảnh
@@ -6587,15 +6590,28 @@
       return { title: title || rawName, pid, price };
     }
 
+    function formatCharacterBadgeIcon(charKey) {
+      const ck = String(charKey || "").toUpperCase();
+      if (ck === "NV1" || ck === "NV2" || ck === "NV4") return "👩‍💼";
+      if (ck === "NV5") return "💃";
+      if (ck === "NV8" || ck === "NV9") return "👨‍⚕️";
+      if (ck.startsWith("NV")) return "👨";
+      if (ck === "POV") return "🍲";
+      if (ck === "FASHION") return "👗";
+      if (ck === "WORKFLOW") return "⚙️";
+      return "🎬";
+    }
+
     function extractShortVariantInfo(prod, idx) {
       if (prod.pipeline_kind === 'cooking_storyboard') {
         return {
-          vNum: 'pov_v1',
-          charKey: 'NV1',
+          vNum: 'POV',
+          charKey: 'POV',
+          charFolder: 'pov',
           hookLabel: prod.hook_label || `Kịch bản 1: ${prod.dish || prod.product_name || 'Nấu ăn POV'}`,
         };
       }
-      // Nhận diện nv1_v1..nv1_v3 và nv2_v1..nv2_v3 từ char_v_code, vkey hoặc id
+      // Nhận diện nv1..nv99, pov, fashion, workflow từ character_key, char_v_code, vkey hoặc đường dẫn file
       const mapLegacy = {
         v1: ["NV1", "V1"], v3: ["NV1", "V2"], v5: ["NV1", "V3"],
         v2: ["NV2", "V1"], v4: ["NV2", "V2"], v6: ["NV2", "V3"],
@@ -6605,6 +6621,8 @@
       const pName = prod.product_name || "";
       const rawVkey = (prod.vkey || "").toLowerCase();
       const charVCode = (prod.char_v_code || "").toLowerCase();
+      const explicitChar = String(prod.character_key || prod.char_folder || "").trim().toLowerCase();
+      const fvLower = String(prod.final_video_path || "").replace(/\\/g, "/").toLowerCase();
 
       let charKey = "NV1";
       let vNum = `V${idx + 1}`;
@@ -6629,15 +6647,26 @@
           } else if (mV) {
             vNum = mV[1].toUpperCase();
           }
-          if (pName.toUpperCase().includes("NV3")) {
-            charKey = "NV3";
-          } else if (pName.toUpperCase().includes("NV2") || (prod.voice_id && prod.voice_id.startsWith("75a3"))) {
+          const mNameNv = pName.match(/\b(NV\d+)\b/i) || fvLower.match(/\/final_videos\/(nv\d+)\//i) || fvLower.match(/_(nv\d+)_/i);
+          if (mNameNv) {
+            charKey = mNameNv[1].toUpperCase();
+          } else if (prod.voice_id && prod.voice_id.startsWith("75a3")) {
             charKey = "NV2";
-          } else if (pName.toUpperCase().includes("NV1") || (prod.voice_id && prod.voice_id.startsWith("27f5"))) {
+          } else if (prod.voice_id && prod.voice_id.startsWith("27f5")) {
             charKey = "NV1";
           }
         }
       }
+
+      if (explicitChar) {
+        if (/^nv\d+$/i.test(explicitChar)) {
+          charKey = explicitChar.toUpperCase();
+        } else if (explicitChar === "pov" || explicitChar === "fashion" || explicitChar === "workflow") {
+          charKey = explicitChar.toUpperCase();
+        }
+      }
+
+      const charFolder = charKey.toLowerCase();
 
       const codeLabel = `${charKey.toLowerCase()}_${vNum.toLowerCase()}`;
 
@@ -6649,7 +6678,7 @@
       } else if (pName.includes("—")) {
         hookLabel = pName.split("—").pop().trim();
       }
-      return { vNum: codeLabel, charKey, hookLabel };
+      return { vNum: codeLabel, charKey, charFolder, hookLabel };
     }
 
     function extractSpokenDialogue(videoPrompt, fallbackDesc, dialogueVn) {
@@ -7222,9 +7251,30 @@
       const slideImgs = proj.slide_overlay_image_paths || (allProds[0] && allProds[0].slide_overlay_image_paths) || [];
       const finalDirEnc = encodeURIComponent(proj.final_videos_dir || STATE.finalVideosDir || "");
 
-      const nv1Count = allProds.filter((p, i) => extractShortVariantInfo(p, i).charKey === "NV1").length;
-      const nv2Count = allProds.filter((p, i) => extractShortVariantInfo(p, i).charKey === "NV2").length;
-      const nv3Count = allProds.filter((p, i) => extractShortVariantInfo(p, i).charKey === "NV3").length;
+      const charCountsMap = {};
+      allProds.forEach((p, i) => {
+        const ck = extractShortVariantInfo(p, i).charKey || "NV1";
+        charCountsMap[ck] = (charCountsMap[ck] || 0) + 1;
+      });
+      const presentCharKeys = Object.keys(charCountsMap).sort((a, b) => {
+        const ma = a.match(/^NV(\d+)$/i);
+        const mb = b.match(/^NV(\d+)$/i);
+        if (ma && mb) return Number(ma[1]) - Number(mb[1]);
+        if (ma) return -1;
+        if (mb) return 1;
+        return a.localeCompare(b);
+      });
+      if (STATE.charFilter && STATE.charFilter !== "all" && !presentCharKeys.some(k => k.toLowerCase() === STATE.charFilter.toLowerCase())) {
+        STATE.charFilter = "all";
+      }
+      const singleActiveCharFolder = (STATE.charFilter && STATE.charFilter !== "all")
+        ? STATE.charFilter.toLowerCase()
+        : (presentCharKeys.length === 1 ? presentCharKeys[0].toLowerCase() : "");
+      const studioCharButtonsHtml = presentCharKeys.map(ck => {
+        const ckLow = ck.toLowerCase();
+        const isAct = String(STATE.charFilter || "all").toLowerCase() === ckLow;
+        return `<button class="btn-filter ${isAct ? 'active' : ''}" onclick="setCharFilter('${ckLow}')">${formatCharacterBadgeIcon(ck)} ${ck} (${charCountsMap[ck]})</button>`;
+      }).join("");
       const thumbDoneCount = allProds.filter(p => p.has_thumbnail && p.thumbnail_path).length;
 
       // Render Live Pipeline Monitor Banner
@@ -7357,9 +7407,7 @@
       document.getElementById("curProjActions").innerHTML = `
         <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
           <button class="btn-filter ${STATE.charFilter === 'all' ? 'active' : ''}" onclick="setCharFilter('all')">Tất cả (${allProds.length})</button>
-          <button class="btn-filter ${STATE.charFilter === 'nv1' ? 'active' : ''}" onclick="setCharFilter('nv1')">👩‍💼 NV1 (${nv1Count})</button>
-          <button class="btn-filter ${STATE.charFilter === 'nv2' ? 'active' : ''}" onclick="setCharFilter('nv2')">👩‍💼 NV2 (${nv2Count})</button>
-          ${nv3Count > 0 ? `<button class="btn-filter ${STATE.charFilter === 'nv3' ? 'active' : ''}" onclick="setCharFilter('nv3')">👨 NV3 (${nv3Count})</button>` : ''}
+          ${studioCharButtonsHtml}
           <div style="display:inline-flex; align-items:center; gap:3px; background:#090d16; border:1px solid rgba(56,189,248,0.38); border-radius:6px; padding:2px 5px; margin-left:4px;" title="Phóng to / Thu nhỏ kích thước Card sản phẩm & kịch bản (nhìn gọn 4 cột hoặc nhìn chi tiết 1-2 cột lớn)">
             <span style="font-size:10px; color:#94a3b8; font-weight:700; padding:0 2px; white-space:nowrap;">🔍 Cỡ Card:</span>
             <button class="btn btn-xs btn-outline" style="padding:1px 6px; font-size:11px; font-weight:900; min-width:22px; line-height:1.2;" onclick="stepStudioCardZoom(-15)" title="Thu nhỏ Card (Xem gọn nhiều card)">−</button>
@@ -7384,7 +7432,7 @@
           </select>
           <button class="btn btn-outline" style="border-color:rgba(99,102,241,0.5); color:#a5b4fc;" onclick="generateStudioProductPromptsOnly('${proj.id}')" title="Tạo hoặc chỉnh sửa kịch bản theo Template đang chọn">📝 Tạo Kịch Bản</button>
           <button class="btn btn-outline" style="border-color:rgba(236,72,153,0.55); color:#f9a8d4; background:rgba(236,72,153,0.12);" onclick="openThumbnailStudioModal('${proj.id}', 'ALL')" title="Render Ảnh Thumbnail AI Chuyên Nghiệp & Ghép 0.1s đầu Video Final">🖼️ Tạo Thumbnail AI (0.1s)</button>
-          <button class="btn btn-success" onclick="openFolderEncoded('${finalDirEnc}')" title="Mở thư mục riêng chứa toàn bộ Video Final trên máy tính">📂 Mở Folder Video Final</button>
+          <button class="btn btn-success" onclick="${singleActiveCharFolder ? `openFolder('final_videos/${singleActiveCharFolder}')` : `openFolderEncoded('${finalDirEnc}')`}" title="Mở thư mục riêng chứa Video Final${singleActiveCharFolder ? ` của ${singleActiveCharFolder.toUpperCase()}` : ''} trên máy tính">📂 Mở Folder Video${singleActiveCharFolder ? ` ${singleActiveCharFolder.toUpperCase()}` : ' Final'}</button>
           ${proj.has_rendered_cache ? `
             <button class="btn btn-danger" onclick="cleanProjectRender('${proj.id}', ${doneCount > 0})" title="Xoá toàn bộ ảnh ref AI & video phân cảnh đã render của dự án này để làm lại như mới">🧹 Xoá Render (${proj.rendered_size_mb || 0} MB)</button>
           ` : ''}
@@ -7565,9 +7613,7 @@
 
       const cardsHtml = allProds.map((prod, idx) => {
         const vInfo = extractShortVariantInfo(prod, idx);
-        if (STATE.charFilter === "nv1" && vInfo.charKey !== "NV1") return "";
-        if (STATE.charFilter === "nv2" && vInfo.charKey !== "NV2") return "";
-        if (STATE.charFilter === "nv3" && vInfo.charKey !== "NV3") return "";
+        if (STATE.charFilter && STATE.charFilter !== "all" && vInfo.charKey.toLowerCase() !== STATE.charFilter.toLowerCase()) return "";
 
         let badgeCls = "badge-wait";
         let statusText = "Chờ";
@@ -9117,38 +9163,88 @@
         STATE.matrixMode = modeOverride;
       }
       const mode = STATE.matrixMode || "videos";
+      const charFilter = (STATE.matrixCharFilter || "all").toLowerCase();
 
       // Cập nhật trạng thái nút lọc trên thanh công cụ Matrix
       const btnV = document.getElementById("btnMatrixModeVideos");
       const btnA = document.getElementById("btnMatrixModeActive");
       const btnAll = document.getElementById("btnMatrixModeAll");
+      const btnOpenVid = document.getElementById("btnMatrixOpenVideoFolder");
+      const btnOpenTh = document.getElementById("btnMatrixOpenThumbFolder");
       if (btnV) btnV.className = mode === "videos" ? "btn btn-xs btn-success" : "btn btn-xs btn-outline";
       if (btnA) btnA.className = mode === "active" ? "btn btn-xs btn-amber" : "btn btn-xs btn-outline";
       if (btnAll) btnAll.className = mode === "all" ? "btn btn-xs btn-primary" : "btn btn-xs btn-outline";
+      if (btnOpenVid) {
+        btnOpenVid.textContent = charFilter !== "all" ? `📂 Folder Video ${charFilter.toUpperCase()}` : "📂 Mở Folder Video Final";
+      }
+      if (btnOpenTh) {
+        btnOpenTh.textContent = charFilter !== "all" ? `🖼️ Folder Thumb ${charFilter.toUpperCase()}` : "🖼️ Mở Folder Thumbnail";
+      }
 
       box.innerHTML = `<div style="color:#67e8f9; padding:14px; font-weight:700;">⚡ Đang tải Bảng Tổng Quan Matrix Video Final...</div>`;
 
-      const res = await apiGet(`/api/matrix-overview?mode=${encodeURIComponent(mode)}`);
+      const res = await apiGet(`/api/matrix-overview?mode=${encodeURIComponent(mode)}&char=${encodeURIComponent(charFilter)}`);
       if (!res || !res.ok) {
         box.innerHTML = `<div style="color:#fca5a5; padding:14px;">Không tải được dữ liệu Tổng quan Matrix.</div>`;
         return;
       }
 
       const counts = res.counts || {};
+      const charSummary = res.character_summary || [];
+      const flatRemaining = Number(res.flat_unseparated_count || 0);
       const badge = document.getElementById("matrixSummaryBadge");
       if (badge) {
-        badge.textContent = `${counts.with_videos || 0} SP có Video • Tổng ${counts.total_final_videos || 0} Video Final (1080p 60FPS)`;
+        const filterTag = charFilter !== "all" ? ` • Đang lọc: ${charFilter.toUpperCase()}` : "";
+        badge.textContent = `${counts.with_videos || 0} SP có Video • Tổng ${counts.total_final_videos || 0} Video Final (1080p 60FPS)${filterTag}`;
       }
       if (btnV) btnV.textContent = `🎬 Đã có Video Final (${counts.with_videos || 0} SP • ${counts.total_final_videos || 0} Video)`;
       if (btnA) btnA.textContent = `📦 Có Video + Render (${(counts.with_videos || 0) + (counts.with_cache || 0)} SP)`;
       if (btnAll) btnAll.textContent = `🗂️ Tất cả (${counts.total_projects || STATE.projects.length} SP)`;
 
+      const charBar = document.getElementById("matrixCharFilterBar");
+      if (charBar) {
+        const pillsHtml = charSummary.map(cs => {
+          const ck = String(cs.char_key || "").toLowerCase();
+          const ckUp = ck.toUpperCase();
+          const isAct = charFilter === ck;
+          const vCnt = cs.videos_count || cs.disk_videos_count || 0;
+          const thCnt = cs.thumbnails_count || 0;
+          const safeLbl = String(cs.label || ckUp).replace(/"/g, "&quot;");
+          return `
+            <button class="btn-filter ${isAct ? 'active' : ''}" onclick="setMatrixCharFilter('${ck}')" title="${safeLbl} — ${vCnt} Video Final • ${thCnt} Thumbnail">
+              ${formatCharacterBadgeIcon(ckUp)} ${ckUp} (${vCnt})
+            </button>
+          `;
+        }).join("");
+
+        const activeCharActions = charFilter !== "all" ? `
+          <div style="display:inline-flex; align-items:center; gap:5px; margin-left:6px; padding-left:8px; border-left:1px solid rgba(255,255,255,0.14);">
+            <button class="btn btn-xs btn-success" onclick="openFolder('final_videos/${charFilter}')" title="Mở thư mục Video Final riêng của ${charFilter.toUpperCase()}">📂 Video ${charFilter.toUpperCase()}</button>
+            <button class="btn btn-xs btn-outline" style="border-color:rgba(244,114,182,0.5); color:#f9a8d4;" onclick="openFolder('thumbnails/${charFilter}')" title="Mở thư mục Ảnh Thumbnail riêng của ${charFilter.toUpperCase()}">🖼️ Thumb ${charFilter.toUpperCase()}</button>
+            <button class="btn btn-xs btn-amber" onclick="organizeVideosByCharacter('${charFilter}')" title="Dời các Video Final và Thumbnail của ${charFilter.toUpperCase()} vào đúng folder riêng">📦 Dời Video ${charFilter.toUpperCase()} Vào Folder Riêng</button>
+          </div>
+        ` : "";
+
+        const statusRight = flatRemaining > 0
+          ? `<button class="btn btn-xs btn-amber" style="margin-left:auto; font-weight:800;" onclick="organizeVideosByCharacter('all')">⚠️ Còn ${flatRemaining} file lẻ ngoài gốc — Bấm Tách Vào Folder Nhân Vật</button>`
+          : `<span style="margin-left:auto; font-size:10.5px; color:#34d399; font-weight:700;">✓ Mặc định tự tách Video & Thumbnail theo từng Folder Nhân Vật</span>`;
+
+        charBar.innerHTML = `
+          <span style="font-size:11px; color:#94a3b8; font-weight:800; margin-right:2px;">👤 Lọc theo Nhân vật:</span>
+          <button class="btn-filter ${charFilter === 'all' ? 'active' : ''}" onclick="setMatrixCharFilter('all')">Tất cả (${counts.total_final_videos || 0})</button>
+          ${pillsHtml}
+          ${activeCharActions}
+          ${statusRight}
+        `;
+      }
+
       const items = res.items || [];
       if (!items.length) {
         box.innerHTML = `
           <div style="padding:24px; text-align:center; color:var(--muted);">
-            Chưa có sản phẩm nào trong bộ lọc này.
-            <div style="margin-top:8px;">
+            Chưa có Video Final nào khớp với bộ lọc ${charFilter !== 'all' ? `nhân vật <b>${charFilter.toUpperCase()}</b>` : 'này'}.
+            <div style="margin-top:8px; display:flex; justify-content:center; gap:8px;">
+              ${charFilter !== 'all' ? `<button class="btn btn-xs btn-outline" onclick="setMatrixCharFilter('all')">Bỏ lọc nhân vật (${charFilter.toUpperCase()})</button>` : ''}
               <button class="btn btn-xs btn-primary" onclick="renderMatrixOverview(true, 'all')">Xem tất cả ${counts.total_projects || 0} sản phẩm</button>
             </div>
           </div>
@@ -9220,6 +9316,35 @@
         `);
       }
       box.innerHTML = rows.join("");
+    }
+
+    function setMatrixCharFilter(charVal) {
+      STATE.matrixCharFilter = (charVal || "all").toLowerCase();
+      renderMatrixOverview(true);
+    }
+
+    async function organizeVideosByCharacter(targetChar = "all") {
+      const ck = (targetChar || "all").toLowerCase();
+      const res = await apiPost("/api/videos/organize-by-character", { character: ck });
+      if (!res || !res.ok) {
+        alert("Lỗi khi tách thư mục theo nhân vật: " + ((res && res.error) || "Không xác định"));
+        return;
+      }
+      STATE.projectDetailsCache = {};
+      STATE.renderedProjectSig = "";
+      const msg = `✅ Đã sắp xếp chuẩn theo nhân vật (${ck === 'all' ? 'Tất cả' : ck.toUpperCase()}):\n` +
+        `• Dời ${res.moved_videos || 0} Video Final vào final_videos/<nhân_vật>/\n` +
+        `• Dời ${res.moved_thumbnails || 0} Thumbnail vào thumbnails/<nhân_vật>/\n` +
+        `• Dọn ${res.cleaned_stray_thumbs || 0} ảnh thumbnail lạc trong folder Video Final!`;
+      if (typeof showToast === "function") {
+        showToast(msg.replace(/\n/g, " "), "success");
+      } else {
+        alert(msg);
+      }
+      await refreshAll(false);
+      if (document.getElementById("tab-matrix")?.classList.contains("active")) {
+        await renderMatrixOverview(true);
+      }
     }
 
     async function deleteFinalVideo(projectId, vkey, encodedPath, label) {

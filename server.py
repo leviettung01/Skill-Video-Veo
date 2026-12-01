@@ -201,6 +201,15 @@ def delete_project_safe(project_id: str) -> dict:
                 shutil.rmtree(pdir, ignore_errors=True)
         except Exception:
             pass
+    for base_clean in (Path(FINAL_VIDEOS_DIR), Path(_sp.get_thumbnails_dir())):
+        if base_clean.is_dir():
+            for pat_clean in (f"{project_id}_*", f"{project_id}-*"):
+                for fp_cl in [*list(base_clean.glob(f"*/{pat_clean}")), *list(base_clean.glob(pat_clean))]:
+                    if fp_cl.is_file():
+                        try:
+                            fp_cl.unlink()
+                        except OSError:
+                            pass
     try:
         sync_web_ui(force=True)
     except Exception:
@@ -306,7 +315,13 @@ def retry_project_scene(body: dict) -> dict:
                         fp.unlink()
                     except OSError:
                         pass
-            for fp in (pdir / "video_final.mp4", FINAL_VIDEOS_DIR / f"{pid}_pov.mp4", FINAL_VIDEOS_DIR / f"{pid}_final.mp4"):
+            for fp in (
+                pdir / "video_final.mp4",
+                FINAL_VIDEOS_DIR / "pov" / f"{pid}_pov.mp4",
+                FINAL_VIDEOS_DIR / "pov" / f"{pid}_final.mp4",
+                FINAL_VIDEOS_DIR / f"{pid}_pov.mp4",
+                FINAL_VIDEOS_DIR / f"{pid}_final.mp4",
+            ):
                 if fp.is_file():
                     try:
                         fp.unlink()
@@ -361,7 +376,11 @@ def retry_project_scene(body: dict) -> dict:
                         removed_clips.append(fp.name)
                     except OSError:
                         pass
-            for fp in (FINAL_VIDEOS_DIR / f"{pid}_{char_v}.mp4", pdir / f"{pid}_{char_v}.mp4"):
+            for fp in (
+                *list(FINAL_VIDEOS_DIR.glob(f"*/{pid}_{char_v}.mp4")),
+                FINAL_VIDEOS_DIR / f"{pid}_{char_v}.mp4",
+                pdir / f"{pid}_{char_v}.mp4",
+            ):
                 if fp.is_file():
                     try:
                         fp.unlink()
@@ -1759,12 +1778,43 @@ class SkillWebHandler(BaseHTTPRequestHandler):
 
         if path == "/api/matrix-overview":
             mode = (qs.get("mode") or ["videos"])[0].strip().lower()
+            char_filter = (qs.get("char") or ["all"])[0].strip().lower()
+            if char_filter in ("", "*"):
+                char_filter = "all"
+
+            char_label_map = {
+                "pov": "POV • Nấu Ăn Storyboard",
+                "fashion": "Fashion • Thời Trang Motion",
+                "workflow": "Workflow • Tự Động",
+            }
+            try:
+                vc_cfg = core.load_voices_and_characters() or {}
+                for ch_it in (vc_cfg.get("characters") or []):
+                    cid_raw = str(ch_it.get("id") or ch_it.get("key") or "").strip().lower()
+                    m_cid = re.match(r"^(nv\d+)", cid_raw)
+                    if m_cid:
+                        ck_m = m_cid.group(1)
+                        cname = str(ch_it.get("name") or ck_m.upper()).strip()
+                        char_label_map[ck_m] = f"{ck_m.upper()} • {cname}" if not cname.upper().startswith(ck_m.upper()) else cname
+            except Exception:
+                pass
+            try:
+                clm_st = _clm.get_character_library_state() or {}
+                for ch_it in (clm_st.get("characters") or []):
+                    ck_m = str(ch_it.get("key") or ch_it.get("id") or "").strip().lower()
+                    if re.match(r"^nv\d+$", ck_m) and ck_m not in char_label_map:
+                        cname = str(ch_it.get("name") or ck_m.upper()).strip()
+                        char_label_map[ck_m] = f"{ck_m.upper()} • {cname}" if not cname.upper().startswith(ck_m.upper()) else cname
+            except Exception:
+                pass
+
             idx_list = core._load_projects_index()
             items = []
             total_final_vids = 0
             with_vids_cnt = 0
             with_cache_cnt = 0
             clean_new_cnt = 0
+            char_matrix_counts = {}
             for p in idx_list:
                 dn = p.get("done_products") or 0
                 has_c = bool(p.get("has_rendered_cache"))
@@ -1783,7 +1833,8 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                     continue
 
                 if dn <= 0 and mode == "all":
-                    # Đối với sản phẩm chưa có video ở chế độ 'all', trả về bản tóm tắt siêu nhẹ để hiển thị tức thì
+                    if char_filter != "all":
+                        continue
                     items.append({
                         "id": p["id"],
                         "name": p.get("name", p["id"]),
@@ -1797,21 +1848,42 @@ class SkillWebHandler(BaseHTTPRequestHandler):
 
                 detail = core.load_project(p["id"])
                 if detail:
+                    pid_d = detail.get("id", p["id"])
                     slim_prods = []
                     for pr in (detail.get("products") or []):
+                        fv_p = str(pr.get("final_video_path") or "").strip()
+                        pr_ck = str(pr.get("character_key") or pr.get("char_folder") or "").strip().lower()
+                        if not pr_ck:
+                            pr_ck = _sp.infer_character_folder(
+                                fv_p or pr.get("char_v_code") or pr.get("vkey") or "",
+                                char_key=str(pr.get("character_id") or ""),
+                                pid=pid_d,
+                            )
+                        if fv_p:
+                            char_matrix_counts[pr_ck] = char_matrix_counts.get(pr_ck, 0) + 1
+                        if char_filter != "all" and pr_ck != char_filter:
+                            continue
                         slim_prods.append({
                             "id": pr.get("id", ""),
                             "vkey": pr.get("vkey", ""),
                             "char_v_code": pr.get("char_v_code", ""),
+                            "character_key": pr_ck,
+                            "char_folder": pr_ck,
                             "pipeline_kind": pr.get("pipeline_kind", ""),
                             "product_name": pr.get("product_name", ""),
-                            "final_video_path": pr.get("final_video_path", ""),
+                            "final_video_path": fv_p,
+                            "output_dir": pr.get("output_dir") or _sp.get_character_final_videos_dir(pr_ck, create=False),
                             "thumbnail_path": pr.get("thumbnail_path", ""),
                             "product_image_path": pr.get("product_image_path", ""),
                             "primary_product_image_path": pr.get("primary_product_image_path", ""),
                         })
+                    if char_filter != "all":
+                        if mode == "videos" and not any(sp.get("final_video_path") for sp in slim_prods):
+                            continue
+                        if not slim_prods:
+                            continue
                     items.append({
-                        "id": detail.get("id", p["id"]),
+                        "id": pid_d,
                         "pipeline_kind": detail.get("pipeline_kind", ""),
                         "name": detail.get("name", p.get("name", p["id"])),
                         "primary_product_image_path": detail.get("primary_product_image_path", ""),
@@ -1821,10 +1893,45 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                         "rendered_size_mb": p.get("rendered_size_mb", 0),
                         "is_clean_new": is_new,
                     })
+
+            disk_summary = _sp.list_character_folders_summary()
+            disk_by_ck = {d["char_key"]: d for d in disk_summary}
+            all_cks = sorted(set(char_matrix_counts.keys()) | set(disk_by_ck.keys()), key=_sp._char_sort_order)
+            character_summary = []
+            for ck_s in all_cks:
+                d_info = disk_by_ck.get(ck_s, {})
+                v_cnt = max(char_matrix_counts.get(ck_s, 0), d_info.get("videos_count", 0))
+                if v_cnt <= 0 and d_info.get("thumbnails_count", 0) <= 0:
+                    continue
+                character_summary.append({
+                    "char_key": ck_s,
+                    "label": char_label_map.get(ck_s, ck_s.upper()),
+                    "matrix_videos_count": char_matrix_counts.get(ck_s, 0),
+                    "disk_videos_count": d_info.get("videos_count", 0),
+                    "thumbnails_count": d_info.get("thumbnails_count", 0),
+                    "videos_count": char_matrix_counts.get(ck_s, 0) or d_info.get("videos_count", 0),
+                    "video_dir": d_info.get("video_dir") or _sp.get_character_final_videos_dir(ck_s, create=False),
+                    "thumb_dir": d_info.get("thumb_dir") or _sp.get_character_thumbnails_dir(ck_s, create=False),
+                })
+
+            flat_unseparated = 0
+            try:
+                fv_r = _sp.get_final_videos_dir()
+                if os.path.isdir(fv_r):
+                    flat_unseparated += sum(
+                        1 for e in os.scandir(fv_r)
+                        if e.is_file() and not e.name.startswith(".")
+                    )
+            except Exception:
+                pass
+
             self._send_json({
                 "ok": True,
                 "mode": mode,
+                "char": char_filter,
                 "items": items,
+                "character_summary": character_summary,
+                "flat_unseparated_count": flat_unseparated,
                 "counts": {
                     "total_projects": len(idx_list),
                     "with_videos": with_vids_cnt,
@@ -3589,15 +3696,32 @@ class SkillWebHandler(BaseHTTPRequestHandler):
             self._send_json(res, 200 if res.get("ok") else 400)
             return
 
+        if path == "/api/videos/organize-by-character":
+            char_target = str(body.get("character") or "all").strip().lower()
+            try:
+                res = _sp.organize_outputs_by_character(target_char=char_target)
+                try:
+                    sws_org = _ensure_latest_sws()
+                    sws_org.sync_web_ui(force=True)
+                except Exception:
+                    pass
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
         if path == "/api/open-folder":
             target = (body.get("path") or "").strip()
             dry_run = bool(body.get("dry_run", False))
             default_final_dir = Path(FINAL_VIDEOS_DIR)
             default_final_dir.mkdir(parents=True, exist_ok=True)
+            thumbs_root_dir = Path(_sp.get_thumbnails_dir())
+            thumbs_root_dir.mkdir(parents=True, exist_ok=True)
             special_map = {
                 "": default_final_dir,
                 "final_videos": default_final_dir,
-                "thumbnails": Path(_sp.get_thumbnails_dir()),
+                "final_videos/thumbnails": thumbs_root_dir,
+                "thumbnails": thumbs_root_dir,
                 "projects": Path(core.PROJECTS_DIR),
                 "flow_final_pipeline/projects": Path(core.PROJECTS_DIR),
                 "flow_final_pipeline\\projects": Path(core.PROJECTS_DIR),
@@ -3612,6 +3736,14 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                     p.mkdir(parents=True, exist_ok=True)
                 except Exception:
                     pass
+            elif norm_key.lower().startswith("final_videos/") and "/" not in norm_key[len("final_videos/"):] and "." not in norm_key[len("final_videos/"):]:
+                sub_ck = _sp.sanitize_char_folder(norm_key[len("final_videos/"):])
+                p = default_final_dir / sub_ck
+                p.mkdir(parents=True, exist_ok=True)
+            elif norm_key.lower().startswith("thumbnails/") and "/" not in norm_key[len("thumbnails/"):] and "." not in norm_key[len("thumbnails/"):]:
+                sub_ck = _sp.sanitize_char_folder(norm_key[len("thumbnails/"):])
+                p = thumbs_root_dir / sub_ck
+                p.mkdir(parents=True, exist_ok=True)
             else:
                 norm_target = os.path.normpath(target)
                 cand = Path(norm_target)
@@ -3620,7 +3752,7 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                     cand_out = (eff_out / norm_target).resolve()
                     cand_skill = (SKILL_DIR / norm_target).resolve()
                     cand = cand_out if (cand_out.exists() or cand_out.parent.exists()) and not cand_skill.exists() else cand_skill
-                if "thumbnails" in norm_target.lower() and not cand.exists() and not cand.suffix:
+                if norm_key.lower().startswith("thumbnails/") and not cand.exists() and not cand.suffix:
                     cand.mkdir(parents=True, exist_ok=True)
                 if cand.exists():
                     p = cand

@@ -18,7 +18,16 @@ def build_project(folder):
     voice_short = voice_name.split('(')[0].strip() if voice_name else ''
 
     clips = manifest.get('clips', [])
+    ws_final_videos = folder.parent.parent / 'final_videos'
     final = Path(manifest.get('final_video_path') or folder / '__missing_final__')
+    if not final.is_file():
+        for alt_c in (
+            ws_final_videos / 'pov' / f'{pid}_final.mp4',
+            ws_final_videos / f'{pid}_final.mp4',
+        ):
+            if alt_c.is_file():
+                final = alt_c
+                break
     done = manifest.get('status') == 'done' and final.is_file()
     scenes = []
     for i, clip in enumerate(clips, 1):
@@ -48,6 +57,8 @@ def build_project(folder):
     proj_thumbs = folder / 'thumbnails'
     thumb_candidates = [
         manifest.get('thumbnail_path') or '',
+        ws_thumbs / 'pov' / f'{pid}_pov_thumb.jpg',
+        ws_thumbs / 'pov' / f'{pid}_nv1_v1_thumb.jpg',
         ws_thumbs / f'{pid}_pov_thumb.jpg',
         ws_thumbs / f'{pid}_nv1_v1_thumb.jpg',
         proj_thumbs / f'{pid}_pov_thumb.jpg',
@@ -106,6 +117,8 @@ def build_project(folder):
         'id': pid + '_pov',
         'vkey': 'pov',
         'char_v_code': 'pov',
+        'character_key': 'pov',
+        'char_folder': 'pov',
         'pipeline_kind': 'cooking_storyboard',
         'product_name': name,
         'hook_label': hook_label,
@@ -123,7 +136,7 @@ def build_project(folder):
         'all_product_image_paths': all_imgs[:8],
         'final_video_path': str(final) if done else '',
         'final_video_mtime': int(final.stat().st_mtime) if done else 0,
-        'output_dir': str(folder),
+        'output_dir': str(ws_final_videos / 'pov'),
         'project_dir': str(folder),
         'scenes': scenes,
         'num_scenes': len(scenes),
