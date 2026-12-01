@@ -1,12 +1,14 @@
-# 🩺 ROLE SKILL & BỘ HOOK NẶNG VIDEO SỨC KHOẺ / TPCN V2.6 (TEMPLATE #007)
+# 🩺 ROLE SKILL & BỘ HOOK NẶNG VIDEO SỨC KHOẺ / TPCN V2.7 (TEMPLATE #007)
 
-## 1. Nhân Vật, Giọng Đọc Năng Lượng & Luật Chống Trang Phục Y Tế TikTok
+## 1. Nhân Vật NV8 (Voice Mẫu 003), Khóa Frame Đầu I2V & Luật Chống Vi Phạm TikTok
 
-- **Nhân vật mặc định**: **`nv8` — Nam Trung Niên Tư Vấn Sức Khoẻ** kết hợp giọng **`v13_nam_bac_nang_luong_fenrir`** (Giọng nam miền Bắc đời thường, mộc mạc, gần gũi, nhịp nói nhanh giàu năng lượng 52–60 âm tiết/10s + `speech_tempo = 1.06`).
+- **Nhân vật mặc định**: **`nv8` — Nam Trung Niên Tư Vấn Sức Khoẻ** kết hợp giọng **`v03_nv8_tu_nhien_mau003`** (Giọng nam trung niên miền Bắc tự nhiên Mẫu 003, ấm rõ chữ, nhịp nói chuẩn 44–49 âm tiết/10s đọc đủ 100% câu chữ + `speech_tempo = 1.0`).
+- **Khóa Frame Đầu (`use_first_frame_i2v: true`)**: Mọi cảnh video đều lấy ảnh 2K nhân vật cầm sản phẩm làm Frame đầu tiên (`abra_i2v_10s`), giữ cố định tuyệt đối bối cảnh, áo và sản phẩm.
 - **Tuyệt đối tuân thủ chính sách TikTok Shop**:
   - **CẤM 100%** trang phục bác sĩ, áo blouse trắng dược sĩ, áo phẫu thuật scrubs, ống nghe, bảng tên y tế, quầy thuốc tây bệnh viện/phòng khám.
   - Chỉ sử dụng trang phục đời thường lịch sự: áo sơ mi cộc tay xanh nhạt, sơ mi đũi cổ tàu, áo polo trung niên gọn gàng tại bàn trà gỗ, kệ hũ thủy tinh thảo mộc hoặc phòng khách ấm cúng.
   - **CẤM TUYỆT ĐỐI** nói *"toàn đánh giá 5 sao / năm sao / 5*"* trong lời thoại — bắt buộc thay bằng *"khách hàng phản hồi tích cực khen nức nở"*.
+  - **CẤM TUYỆT ĐỐI** đọc đúng số tiền lẻ cụ thể (*68k, 78k, 148k...*) — bắt buộc chỉ nói khoảng ước lượng (*"chưa tới một trăm nghìn"*, *"hơn một trăm nghìn tí thôi"*, *"chưa tới hai trăm nghìn"*).
 
 ## 2. Cấu Trúc 4 Tầng Đời Thường & Bộ 6 Khung Hook Nặng (`video mẫu/hook mới`)
 

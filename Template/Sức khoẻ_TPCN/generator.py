@@ -270,11 +270,60 @@ def _atomic_write_json(path: str, obj: dict) -> None:
     os.replace(tmp, path)
 
 
+def _sanitize_exact_spoken_prices(text: str) -> str:
+    """Chuyển mọi cách đọc giá tiền lẻ chính xác (vd: 68k, 148 nghìn, sáu mươi tám nghìn...) sang khoảng ước lượng an toàn."""
+    s = str(text or "")
+
+    def _num_price_repl(m: re.Match) -> str:
+        prefix = (m.group(1) or "").strip().lower()
+        num_v = int(m.group(2))
+        if prefix in ("hơn", "chưa tới", "dưới", "tầm", "khoảng") and num_v in (100, 200, 300):
+            return m.group(0)
+        if num_v < 100:
+            return "chưa tới một trăm nghìn"
+        if num_v < 175:
+            return "hơn một trăm nghìn tí thôi"
+        if num_v < 200:
+            return "chưa tới hai trăm nghìn"
+        if num_v < 300:
+            return "hơn hai trăm nghìn tí thôi"
+        return "hơn ba trăm nghìn tí thôi"
+
+    s = re.sub(
+        r"\b(hơn|chưa\s+tới|dưới|tầm|khoảng)?\s*(\d{2,3})\s*(?:k|ka|cành|nghìn|ngàn)\b",
+        _num_price_repl,
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Bắt số tiền bằng chữ lẻ dưới 100k: "sáu mươi tám nghìn", "bảy mươi tám nghìn", "chín mươi mốt nghìn"...
+    s = re.sub(
+        r"\b(?:chỉ\s+(?:có\s+)?|có\s+)?(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi(?:\s+(?:mốt|một|hai|ba|tư|bốn|lăm|năm|sáu|bảy|tám|chín))?\s+(?:nghìn|ngàn|ka|cành)\b",
+        "chưa tới một trăm nghìn",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Bắt số tiền bằng chữ lẻ 101k..199k: "một trăm bốn tám nghìn", "một trăm bảy mốt nghìn", "một trăm ba hai nghìn"...
+    s = re.sub(
+        r"\b(?:chỉ\s+(?:có\s+)?|có\s+)?một\s+trăm\s+(?:linh|lẻ|mười|hai|ba|bốn|năm|sáu)\s*(?:mươi)?(?:\s+(?:mốt|một|hai|ba|tư|bốn|lăm|năm|sáu|bảy|tám|chín))?\s+(?:nghìn|ngàn|ka|cành)\b",
+        "hơn một trăm nghìn tí thôi",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"\b(?:chỉ\s+(?:có\s+)?|có\s+)?một\s+trăm\s+(?:bảy|tám|chín)\s*(?:mươi)?(?:\s+(?:mốt|một|hai|ba|tư|bốn|lăm|năm|sáu|bảy|tám|chín))?\s+(?:nghìn|ngàn|ka|cành)\b",
+        "chưa tới hai trăm nghìn",
+        s,
+        flags=re.IGNORECASE,
+    )
+    return s
+
+
 def sanitize_health_spoken_vn(text: str) -> str:
     s = html.unescape(str(text or ""))
     s = re.sub(r"[\u2600-\u27bf\ufe0f\u200d📌🔥💥✅🎁🚚✨⭐⚠️❤️👉👇💊🌿😊😂😭🙏👍💯]+", " ", s)
     for pat, repl in HEALTH_POLICY_REPL:
         s = re.sub(pat, repl, s, flags=re.IGNORECASE)
+    s = _sanitize_exact_spoken_prices(s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
 
@@ -314,7 +363,7 @@ def _extract_clean_spoken_product_name(pname: str, fallback: str = "sản phẩm
 
 def _format_spoken_price_vn(price_raw) -> tuple[str, str]:
     """
-    Trả về `(spoken_promo_price, spoken_anchor_high_price)` ngắn gọn tự nhiên (3-4 âm tiết/cụm).
+    Trả về `(spoken_promo_price, spoken_anchor_high_price)` ước lượng an toàn (KHÔNG đọc đúng giá tiền cụ thể).
     """
     s = str(price_raw or "").strip()
     digits = re.sub(r"[^\d]", "", s)
@@ -322,18 +371,18 @@ def _format_spoken_price_vn(price_raw) -> tuple[str, str]:
     if 0 < val < 1000:
         val *= 1000
     if val <= 0:
-        return ("giá trợ giá hời", "giá ngoài khá cao")
-    if val < 95_000:
-        return (f"chỉ vài chục nghìn", "ngoài tiệm hơn trăm")
-    if val <= 145_000:
-        return ("chỉ hơn trăm nghìn", "ngoài quầy ba trăm")
-    if val <= 199_000:
-        return ("chưa tới hai trăm", "ngoài tiệm ba trăm")
-    if val <= 299_000:
-        return ("chỉ hơn hai trăm", "giá gốc bốn trăm")
-    if val <= 450_000:
-        return ("chỉ hơn ba trăm", "giá gốc sáu trăm")
-    return ("giá ưu đãi sâu", "giá ngoài cao hơn")
+        return ("giá trợ giá êm lắm", "mua ngoài khá cao")
+    if val < 100_000:
+        return ("chưa tới một trăm nghìn", "mua ngoài đắt hơn")
+    if val < 175_000:
+        return ("hơn một trăm nghìn tí thôi", "mua ngoài đắt lắm")
+    if val < 200_000:
+        return ("chưa tới hai trăm nghìn", "mua ngoài khá cao")
+    if val < 300_000:
+        return ("hơn hai trăm nghìn tí thôi", "mua ngoài cao lắm")
+    if val < 450_000:
+        return ("hơn ba trăm nghìn tí thôi", "mua ngoài khá đắt")
+    return ("giá ưu đãi rất êm", "mua ngoài cao hơn")
 
 
 def _count_token_syllables(w: str) -> int:
@@ -988,13 +1037,13 @@ def _normalize_ai_timed_scene(lines_raw, is_last_scene: bool = False, uses_cmt: 
             cleaned_texts[idx] = t + ","
 
     total_syl = sum(count_spoken_syllables(x) for x in cleaned_texts)
-    if total_syl < 34 or total_syl > 62:
+    if total_syl < 36 or total_syl > 51:
         return None
 
     if uses_cmt:
-        slots = ["[0.0-4.9s]", "[4.9-7.5s]", "[7.5-10.0s]"]
+        slots = ["[0.0-4.5s]", "[4.5-7.0s]", "[7.0-9.4s]"]
     else:
-        slots = ["[0.0-3.4s]", "[3.4-6.8s]", "[6.8-10.0s]"]
+        slots = ["[0.0-3.2s]", "[3.2-6.4s]", "[6.4-9.4s]"]
     return [f'{slots[i]} "{cleaned_texts[i]}"' for i in range(3)]
 
 
@@ -1054,15 +1103,15 @@ def _generate_ai_health_scripts_via_cliproxy(
         "   - `scene1` (HOOK + MỞ NỖI ĐAU): Nếu `uses_comment_card=true` thì dòng 1 đọc nguyên văn `comment_text` (16-21 âm tiết), dòng 2-3 trả lời duyên dáng/đồng cảm và dẫn sang nỗi đau. Nếu `uses_comment_card=false` thì cả 3 dòng xoáy thẳng Hook thách đố / cảnh báo sai lầm / 3 triệu chứng.\n"
         "   - `scene2` (ĐÀO SÂU NỖI ĐAU -> TRAO GIẢI PHÁP): Nối tiếp câu cuối scene1 về hậu quả nếu để lâu -> giới thiệu sản phẩm chính hãng và cơ chế hỗ trợ cốt lõi.\n"
         "   - `scene3` (BẢNG THÀNH PHẦN VÀNG & ĐỘ LÀNH TÍNH): Kể cụ thể tên các chiết xuất thảo dược/hoạt chất thật từ mô tả SP, hàm lượng minh bạch, êm dịu lành tính.\n"
-        f"   - `scene4` (BÁN HÀNG & CHỐT ĐƠN): Cách dùng ngắn gọn + nhắc khách hàng phản hồi tích cực khen nức nở (TUYỆT ĐỐI KHÔNG nói đánh giá 5 sao / năm sao) + neo giá ({anchor_price} nay kênh trợ giá {promo_price}) + mời bấm giỏ hàng góc trái màn hình.\n"
-        "2. NGÂN SÁCH ÂM TIẾT NHỊP NHANH ĐỜI THƯỜNG: Mỗi cảnh (`scene1`..`scene4`) gồm ĐÚNG 3 dòng, tổng cộng **48–58 âm tiết phát âm tiếng Việt/cảnh** (tuyệt đối không dưới 38 và không vượt 60 âm tiết). Viết số thành chữ tiếng Việt tự nhiên khi cần đọc chuẩn.\n"
+        f"   - `scene4` (BÁN HÀNG & CHỐT ĐƠN): Cách dùng ngắn gọn + nhắc khách hàng phản hồi tích cực khen nức nở (TUYỆT ĐỐI KHÔNG nói đánh giá 5 sao / năm sao) + chỉ nói khoảng giá ước lượng ({anchor_price} nay trợ giá {promo_price} — TUYỆT ĐỐI KHÔNG đọc con số giá tiền cụ thể như 68k, 148k để tránh vi phạm khi đổi giá) + mời bấm giỏ hàng góc trái màn hình.\n"
+        "2. NGÂN SÁCH ÂM TIẾT AN TOÀN KHÔNG HỤT CHỮ: Mỗi cảnh (`scene1`..`scene4`) gồm ĐÚNG 3 dòng, tổng cộng **42–49 âm tiết phát âm tiếng Việt/cảnh** (tuyệt đối không dưới 38 và không vượt 50 âm tiết để nhân vật đọc tròn vành rõ chữ, dứt câu trước 9.4s không bao giờ hụt từ cuối). Viết số thành chữ tiếng Việt tự nhiên.\n"
         "3. NỐI MẠCH XUYÊN SUỐT: Cuối `scene1`, `scene2`, `scene3` kết bằng dấu phẩy `,` (câu mở tiếp diễn); chỉ dòng cuối `scene4` kết bằng dấu chấm `.`.\n"
-        "4. BẮT BUỘC DÙNG KHẨU NGỮ ĐỜI THƯỜNG MỘC MẠC & HOOK NẶNG THỰC CHIẾN NHƯ MẪU (`em đố bác nào... còn bị đến đây vả thẳng mặt em thoải mái nhá`, `mỗi ngày một ly không bay bay mới là chuyện lạ đấy`, `đẹp như gạch đỏ xây nhà sao không bán hộp to`, `vợ không cho hôn kiểu lốc xoáy`, `chảy siro chân răng`, `chị cho mày một tỷ`, `dứt tình trạng này bùm bụp`, `khách phản hồi tích cực khen nức nở`). CẤM TUYỆT ĐỐI: '5 sao/năm sao/5*/chữa khỏi/đặc trị/trị dứt điểm/100%/thuốc chữa bệnh/TikTok/Shopee/làm con chó/cứt'."
+        "4. BẮT BUỘC DÙNG KHẨU NGỮ ĐỜI THƯỜNG MỘC MẠC & HOOK NẶNG THỰC CHIẾN NHƯ MẪU (`em đố bác nào... còn bị đến đây vả thẳng mặt em`, `mỗi ngày một ly không bay bay mới là chuyện lạ đấy`, `đẹp như gạch đỏ xây nhà sao không bán hộp to`, `vợ không cho hôn kiểu lốc xoáy`, `chảy siro chân răng`, `chị cho mày một tỷ`, `dứt tình trạng này bùm bụp`, `khách phản hồi tích cực khen nức nở`). CẤM TUYỆT ĐỐI: đọc giá tiền chính xác, '5 sao/năm sao/5*/chữa khỏi/đặc trị/trị dứt điểm/100%/thuốc chữa bệnh/TikTok/Shopee/làm con chó/cứt'."
     )
 
     user_prompt = (
         f"Tên sản phẩm: {pname}\n"
-        f"Mức giá tham khảo: {price_raw} ({promo_price}, giá ngoài {anchor_price})\n"
+        f"Khoảng giá ước lượng khi nói trên video: {promo_price} ({anchor_price}; TUYỆT ĐỐI KHÔNG nói giá số cụ thể)\n"
         f"Mô tả chi tiết sản phẩm:\n{str(desc or '')[:2000]}\n\n"
         f"Hãy sinh ĐÚNG {len(archetype_plan)} biến thể theo thứ tự sau:\n" + "\n".join(plan_desc_lines)
     )
@@ -1274,28 +1323,27 @@ def build_health_continuous_video_prompt(
 
     voice_block = "\n".join(timed_lines)
     continuity_prosody = (
-        "End the final clause with a brisk mid-sentence continuation inflection (no trailing slow drop) so it cuts seamlessly into the next clip."
+        "Finish speaking all words cleanly by 9.3s with a natural mid-sentence continuation inflection so it cuts smoothly into the next clip."
         if scene_num < 4
-        else "Finish the closing call-to-action briskly and clearly by 9.7s, then stay silent."
+        else "Finish the closing call-to-action clearly and completely by 9.3s, then hold a warm reassuring smile in silence."
     )
 
     return (
-        "A hyper-photorealistic 10-second vertical 9:16 continuous talking-head video starting directly from the provided 2K reference image, "
-        f"one locked-off stationary front-facing eye-level medium shot (static camera frame; keep the wooden table surface completely identical to the reference image with zero added objects). "
+        "A hyper-photorealistic 10-second vertical 9:16 continuous talking-head consultation video animated directly from the exact first frame, "
+        f"one locked-off stationary front-facing eye-level medium shot (zero camera pan, zero zoom; keep the wooden table surface and background shelves 100% identical to the first frame with zero added objects). "
         f"Preserve 100% of the {actor_en}'s exact facial identity, natural skin pores, hairline, exact shirt color and casual outfit, clean hands, "
-        f"the exact product in {pos_p} hand, the wooden table, and the background shelves from the reference image — "
+        f"the exact product in {pos_p} hand, the wooden table, and the background shelves from the first frame — "
         f"do not alter, smooth, or re-synthesize {pos_p} face or shirt color, and do not redesign, resize, or alter the product's bottle/box/tube shape, cap, color, or label.\n\n"
         f"ACTION: {action_en}\n\n"
-        f"VOICE ({voice_prompt_en}) — Speak immediately at 0.0s in one brisk, high-energy, folksy, down-to-earth Northern Vietnamese everyday chat "
-        f"with crisp natural Vietnamese lip-sync. Deliver the lines at a fast, snappy, lively conversational pace (like an enthusiastic older brother "
-        f"giving straight-talking advice across a tea table, zero slow dragging, zero solemn narrator tone) — strictly read every word once with zero stuttering, "
-        f"zero word repetition, and zero looping. {continuity_prosody}\n"
+        f"VOICE ({voice_prompt_en}) — Speak immediately at 0.0s in one brisk, smooth, candid Northern Vietnamese everyday consultation delivery "
+        f"with crisp natural Vietnamese lip-sync (~4.7 words/sec). Read every word clearly once without rushing or dragging — zero stuttering, "
+        f"zero word repetition, zero looping, and zero cut-off words. {continuity_prosody}\n"
         f"{voice_block}\n\n"
         "No background music, no on-screen text, no subtitles, no watermark, no floating UI bubbles, no objects added onto the desk.\n"
         "Negative: doctor coat, white lab coat, pharmacist coat, medical scrubs, stethoscope, hospital badge, tripod on table, mini tripod, camera on desk, "
         "microphone on desk, miniature shopping cart, toy cart, floating comment bubble, speech bubble, chat box, UI overlay card, text box, "
-        "slow sleepy voice, solemn documentary tone, AI plastic skin, waxy face, altered face, changed shirt color, tattoos on hands, warped fingers, changed product, altered label, oversized bottle, "
-        "repeating voice, stuttering words, looping dialogue, second voice pass, long dead silence, background music"
+        "slow sleepy voice, high-pitched synthetic voice, AI plastic skin, waxy face, altered face, changed shirt color, tattoos on hands, warped fingers, changed product, altered label, oversized bottle, "
+        "repeating voice, stuttering words, looping dialogue, cut-off speech, second voice pass, long dead silence, background music"
     )
 
 
@@ -1371,9 +1419,10 @@ def generate_project_from_template(
     )
 
     skip_thumbnail = bool(cfg.get("skip_thumbnail", True))
+    use_first_frame_i2v = bool(info_data.get("use_first_frame_i2v", cfg.get("use_first_frame_i2v", True)))
     postproc_cont = bool(cfg.get("postprocess_speech_continuity", True))
     max_pause_sec = float(info_data.get("max_internal_pause_sec") or cfg.get("max_internal_pause_sec", 0.25))
-    speech_tempo = float(info_data.get("speech_tempo") or cfg.get("speech_tempo", 1.06))
+    speech_tempo = float(info_data.get("speech_tempo") or cfg.get("speech_tempo", 1.0))
     overlay_layout = str(info_data.get("overlay_layout") or cfg.get("overlay_layout") or "top_left_compact")
     overlay_box_size = int(info_data.get("overlay_box_size") or cfg.get("overlay_box_size") or 310)
     cmt_style_cfg = str(info_data.get("comment_card_style") or cfg.get("comment_card_style") or "postfully_reply")
@@ -1460,12 +1509,13 @@ def generate_project_from_template(
     used_engines = set()
 
     for ck, cval, char_vpc in char_vpc_map:
-        voice_key = cval.get("default_voice") or "v13_nam_bac_nang_luong_fenrir"
+        voice_key = cval.get("default_voice") or "v03_nv8_tu_nhien_mau003"
         v_obj = voices_dict.get(voice_key, {})
-        voice_id = cval.get("voice_id") or v_obj.get("voice_id") or ""
+        is_native_omni_v = bool(cval.get("native_omni_voice") or v_obj.get("native_omni_voice"))
+        voice_id = "" if is_native_omni_v else (cval.get("voice_id") or v_obj.get("voice_id") or "")
         voice_name = cval.get("voice_name") or v_obj.get("name") or voice_key
         voice_prompt_en = cval.get("voice_prompt_en") or v_obj.get("voice_prompt_en") or (
-            "Vietnamese male everyday reviewer, brisk energetic folksy Northern Vietnamese (Hanoi) voice, snappy conversational pace"
+            "Middle-aged Vietnamese male health and herbal wellness consultant (around 45-48 years old), warm, calm, authoritative and deeply trustworthy mid-low baritone chest voice, clear natural Northern Vietnamese (Hanoi accent) pronunciation, brisk engaging speaking pace (46-50 syllables per 10 seconds)"
         )
         appearance_en = cval.get("appearance_en") or (
             "trustworthy 46-year-old Vietnamese male health consultant, neat side-parted short black hair, warm approachable eyes, clean hands"
@@ -1587,7 +1637,8 @@ def generate_project_from_template(
                     "words": total_w,
                     "expected_text": joined_dialogue,
                     "prompt": v_prompt,
-                    "include_prod_uuid_in_video": True,
+                    "use_first_frame_i2v": use_first_frame_i2v,
+                    "include_prod_uuid_in_video": not use_first_frame_i2v,
                 })
                 spec_scenes.append({
                     "file": sc_file,
@@ -1609,6 +1660,7 @@ def generate_project_from_template(
                 "background_preset_id": bg.get("id", ""),
                 "enable_comment_hook": uses_cmt_card,
                 "skip_thumbnail": skip_thumbnail,
+                "use_first_frame_i2v": use_first_frame_i2v,
                 "scene_duration_sec": 10,
                 "template_id": cfg.get("id", "suc_khoe_tpcn"),
                 "template_code": cfg.get("code", "007"),
@@ -1658,6 +1710,7 @@ def generate_project_from_template(
         "template_name": cfg.get("folder_name", "Sức khoẻ_TPCN"),
         "scene_duration_sec": 10,
         "skip_thumbnail": skip_thumbnail,
+        "use_first_frame_i2v": use_first_frame_i2v,
         "enable_comment_hook": any_cmt_used,
         "comment_card_style": cmt_style_cfg,
         "comment_header_lang": cmt_lang,

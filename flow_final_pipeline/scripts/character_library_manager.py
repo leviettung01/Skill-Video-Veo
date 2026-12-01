@@ -276,7 +276,10 @@ def get_character_library_state() -> dict:
         v_item = dict(vval) if isinstance(vval, dict) else {"name": str(vval)}
         v_item["key"] = vk
         v_item.setdefault("name", f"Voice {vk.upper()}")
-        v_item.setdefault("voice_id", "27f51973-e290-4a38-bd7a-9d6fbe81b2f6")
+        if v_item.get("native_omni_voice"):
+            v_item["voice_id"] = ""
+        else:
+            v_item.setdefault("voice_id", "27f51973-e290-4a38-bd7a-9d6fbe81b2f6")
         v_item.setdefault("gender", "female")
         v_item.setdefault("region", "north")
         v_item.setdefault("region_label", "Miền Bắc (Hà Nội)" if v_item["region"] == "north" else ("Miền Nam (Sài Gòn)" if v_item["region"] == "south" else "Miền Trung"))
@@ -348,7 +351,11 @@ def get_character_library_state() -> dict:
         item["default_voice"] = def_vk
         linked_v = voices_dict.get(def_vk, {})
         if isinstance(linked_v, dict) and linked_v:
-            item.setdefault("voice_id", linked_v.get("voice_id", ""))
+            if linked_v.get("native_omni_voice") or cval.get("native_omni_voice"):
+                item["native_omni_voice"] = True
+                item["voice_id"] = ""
+            else:
+                item.setdefault("voice_id", linked_v.get("voice_id", ""))
             item.setdefault("voice_name", linked_v.get("name", ""))
             item["voice_region"] = cval.get("voice_region") or linked_v.get("region", "north")
             item["voice_gender"] = cval.get("voice_gender") or linked_v.get("gender", "female")
@@ -499,13 +506,24 @@ def save_character_library_settings(payload: dict) -> dict:
             cur["default_voice"] = vkey
             v_entry = cfg.get("voices", {}).get(vkey)
             if isinstance(v_entry, dict):
-                cur["voice_id"] = v_entry.get("voice_id") or cur.get("voice_id", "")
+                if v_entry.get("native_omni_voice"):
+                    cur["native_omni_voice"] = True
+                    cur["voice_id"] = ""
+                else:
+                    cur.pop("native_omni_voice", None)
+                    cur["voice_id"] = v_entry.get("voice_id") or cur.get("voice_id", "")
                 cur["voice_name"] = v_entry.get("name") or cur.get("voice_name", "")
                 cur["voice_region"] = v_entry.get("region", "north")
                 cur["voice_gender"] = v_entry.get("gender", "female")
                 cur["voice_tone"] = v_entry.get("tone_style", "trustworthy_expert")
                 cur["voice_prompt_en"] = v_entry.get("voice_prompt_en", "")
-        if "voice_id" in char_obj and char_obj["voice_id"]:
+        if "native_omni_voice" in char_obj:
+            if char_obj["native_omni_voice"]:
+                cur["native_omni_voice"] = True
+                cur["voice_id"] = ""
+            else:
+                cur.pop("native_omni_voice", None)
+        if "voice_id" in char_obj and char_obj["voice_id"] and not cur.get("native_omni_voice"):
             cur["voice_id"] = str(char_obj["voice_id"]).strip()
         if "voice_name" in char_obj and char_obj["voice_name"]:
             cur["voice_name"] = str(char_obj["voice_name"]).strip()
@@ -631,14 +649,20 @@ def save_voice_profile(payload: dict) -> dict:
     acc_vids = dict(existing_v.get("account_voice_ids") or {})
     if isinstance(payload.get("account_voice_ids"), dict):
         acc_vids.update(payload["account_voice_ids"])
-    eff_vid = (payload.get("voice_id") or existing_v.get("voice_id") or flow_slug or "27f51973-e290-4a38-bd7a-9d6fbe81b2f6").strip()
-    if len(eff_vid) == 36 and "-" in eff_vid:
-        acc_vids.setdefault(owner_prof, eff_vid)
+    is_native_omni = bool(payload.get("native_omni_voice", existing_v.get("native_omni_voice", False)))
+    if is_native_omni:
+        eff_vid = ""
+        acc_vids = {}
+    else:
+        eff_vid = (payload.get("voice_id") or existing_v.get("voice_id") or flow_slug or "27f51973-e290-4a38-bd7a-9d6fbe81b2f6").strip()
+        if len(eff_vid) == 36 and "-" in eff_vid:
+            acc_vids.setdefault(owner_prof, eff_vid)
 
     voice_entry = {
         "key": vkey,
         "name": (payload.get("name") or f"Giọng {region_labels.get(region, 'Việt Nam')} ({vkey})").strip(),
         "voice_id": eff_vid,
+        "native_omni_voice": is_native_omni,
         "flow_slug": flow_slug,
         "gender": gender,
         "region": region,
@@ -737,6 +761,8 @@ def resolve_voice_id_for_account(voice_id_or_key: str, profile_name: str = "") -
                 continue
             vid = str(v.get("voice_id") or "").strip()
             if raw.lower() in (vk.lower(), vid.lower(), str(v.get("name") or "").strip().lower()):
+                if v.get("native_omni_voice"):
+                    return ""
                 acc_map = v.get("account_voice_ids") or {}
                 if prof:
                     for k_acc, val_acc in acc_map.items():
@@ -800,7 +826,7 @@ def ensure_voice_on_flow_page(pg, voice_id_or_key: str, profile_name: str) -> st
                     target_vk = vk
                     target_v = v
                     break
-            if not target_v:
+            if not target_v or target_v.get("native_omni_voice"):
                 return ""
 
             base_sp = _resolve_base_speaker_title(

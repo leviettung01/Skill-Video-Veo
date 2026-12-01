@@ -1,4 +1,7 @@
 {
+  "default_videos_per_character": 1,
+  "default_image_model": "nano_banana",
+  "default_sheet_template_id": "sheet_6panel_studio",
   "voices": {
     "nv1": {
       "key": "nv1",
@@ -407,6 +410,99 @@
         "TikTok Affiliate"
       ],
       "description": "Giọng Nam Miền Bắc (Hà Nội) — 🔥 Năng lượng cao • Chốt Sale"
+    },
+    "v_u50_sadaltager_nhanh": {
+      "key": "v_u50_sadaltager_nhanh",
+      "name": "Nam Bắc U50 Lương Y Điềm Đạm Nhanh (Sadaltager)",
+      "voice_id": "ec13af1e-62cb-4a5e-859b-88eef359709c",
+      "flow_slug": "sadaltager",
+      "gender": "male",
+      "region": "north",
+      "region_label": "Miền Bắc (Hà Nội)",
+      "tone_style": "trustworthy_expert",
+      "tone_label": "🛡️ Uy tín • Tư vấn Xưởng & QC",
+      "speed_wpm": "50-55 âm tiết / 10s (U50 Nhanh Gọn)",
+      "sample_url": "https://www.gstatic.com/aitestkitchen/voices/samples/Sadaltager.wav",
+      "sample_vn_file": "voice_samples/v_u50_sadaltager_nhanh_flow.mp3",
+      "sample_dialogue_vn": "Dạ chưa hết hộp đầu mà bụng dạ đã êm ru rồi thì mua hộp to làm gì ạ! Mỗi ngày các cô bác dùng đều bốn viên nhé.",
+      "flow_synced": true,
+      "owner_profile": "flow_acc_8",
+      "account_voice_ids": {
+        "flow_acc_8": "ec13af1e-62cb-4a5e-859b-88eef359709c"
+      },
+      "voice_prompt_en": "Middle-aged Vietnamese male traditional herbal specialist (48 years old), warm resonant baritone voice with clear forward chest projection and authentic Northern Vietnamese (standard Hanoi accent) pronunciation. Calm, steady, authoritative yet approachable pharmacy-consultation delivery at a brisk, lively, even pace (~4.5 to 5.0 words per second, 50-55 syllables per 10 seconds) with crisp consonants, smooth connected phrasing, and minimal breath pauses. Speak with sincere conviction when addressing everyday health discomforts, articulate traditional herbal ingredient names and daily dosage numbers clearly and distinctly, and end sentences with warm, reassuring conversational particles (\"nhé\", \"các cô bác ơi\", \"hả anh\"). Keep the exact same mature male voice, baritone pitch, Northern accent, steady loudness, and trustworthy specialist demeanor across every clip. Strictly no background music, no theatrical radio announcer booming, no singing, no whispering, no shouting, no female resonance, no high-pitched voice, no English accent, no robotic monotony.",
+      "dialect_markers_vn": "các bác ơi, mọi người nhé, đấy ạ, chuẩn chỉnh tận xưởng, rinh ngay",
+      "recommended_templates": [
+        "001",
+        "002"
+      ],
+      "recommended_categories": [
+        "Đa ngành hàng",
+        "TikTok Affiliate"
+      ],
+      "description": "Giọng Nam Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
+    },
+    "v_u50_orus_nhanh": {
+      "key": "v_u50_orus_nhanh",
+      "name": "Nam Bắc U50 Đĩnh Đạc Chuyên Gia Nhanh (Orus)",
+      "voice_id": "428a0665-e291-4b17-9a84-33965299be49",
+      "flow_slug": "orus",
+      "gender": "male",
+      "region": "north",
+      "region_label": "Miền Bắc (Hà Nội)",
+      "tone_style": "trustworthy_expert",
+      "tone_label": "🛡️ Uy tín • Tư vấn Xưởng & QC",
+      "speed_wpm": "50-55 âm tiết / 10s (U50 Nhanh Gọn)",
+      "sample_url": "https://www.gstatic.com/aitestkitchen/voices/samples/Orus.wav",
+      "sample_vn_file": "voice_samples/v_u50_orus_nhanh_flow.mp3",
+      "sample_dialogue_vn": "Dạ chưa hết hộp đầu mà bụng dạ đã êm ru rồi thì mua hộp to làm gì ạ! Mỗi ngày các cô bác dùng đều bốn viên nhé.",
+      "flow_synced": true,
+      "owner_profile": "flow_acc_8",
+      "account_voice_ids": {
+        "flow_acc_8": "428a0665-e291-4b17-9a84-33965299be49"
+      },
+      "voice_prompt_en": "Middle-aged Vietnamese male traditional herbal specialist (48 years old), warm resonant baritone voice with clear forward chest projection and authentic Northern Vietnamese (standard Hanoi accent) pronunciation. Calm, steady, authoritative yet approachable pharmacy-consultation delivery at a brisk, lively, even pace (~4.5 to 5.0 words per second, 50-55 syllables per 10 seconds) with crisp consonants, smooth connected phrasing, and minimal breath pauses. Speak with sincere conviction when addressing everyday health discomforts, articulate traditional herbal ingredient names and daily dosage numbers clearly and distinctly, and end sentences with warm, reassuring conversational particles (\"nhé\", \"các cô bác ơi\", \"hả anh\"). Keep the exact same mature male voice, baritone pitch, Northern accent, steady loudness, and trustworthy specialist demeanor across every clip. Strictly no background music, no theatrical radio announcer booming, no singing, no whispering, no shouting, no female resonance, no high-pitched voice, no English accent, no robotic monotony.",
+      "dialect_markers_vn": "các bác ơi, mọi người nhé, đấy ạ, chuẩn chỉnh tận xưởng, rinh ngay",
+      "recommended_templates": [
+        "001",
+        "002"
+      ],
+      "recommended_categories": [
+        "Đa ngành hàng",
+        "TikTok Affiliate"
+      ],
+      "description": "Giọng Nam Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
+    },
+    "v03_nv8_tu_nhien_mau003": {
+      "key": "v03_nv8_tu_nhien_mau003",
+      "name": "Mẫu 003 • Nam Bắc Trung Niên Tự Nhiên (Chuẩn Sức Khoẻ NV8)",
+      "voice_id": "",
+      "native_omni_voice": true,
+      "flow_slug": "",
+      "gender": "male",
+      "region": "north",
+      "region_label": "Miền Bắc (Hà Nội)",
+      "tone_style": "trustworthy_expert",
+      "tone_label": "🛡️ Uy tín • Tư vấn Xưởng & QC",
+      "speed_wpm": "45-49 âm tiết / 10s (Tự Nhiên Chuẩn Mẫu 003)",
+      "sample_url": "",
+      "sample_vn_file": "voice_samples/v03_nv8_tu_nhien_mau003_flow.mp3",
+      "sample_dialogue_vn": "Đi ngoài nát bét chưa uống hết một hộp giờ đẹp như gạch đỏ xây nhà sao không bán hộp to lên em",
+      "flow_synced": true,
+      "owner_profile": "leviettung04",
+      "account_voice_ids": {},
+      "voice_prompt_en": "Middle-aged Vietnamese male health and herbal wellness consultant (around 45-48 years old), warm, calm, authoritative and deeply trustworthy mid-low baritone chest voice, clear natural Northern Vietnamese (Hanoi accent) pronunciation, empathetic Eastern-Western wellness advisor delivery, conversational and reassuring tone as if advising family members directly across a wooden tea table, brisk engaging speaking pace (46-50 syllables per 10 seconds) with crisp Vietnamese consonants and accurate tonal contours, smooth connected prosody across sentence clauses without abrupt drops or pauses. Keep the exact same middle-aged male voice, baritone pitch, Hanoi accent, loudness, brisk speed and warm consultative style across every clip. No announcer voice, no shouting, no hype flash-sale screaming, no female resonance, no high-pitched voice, no English accent, no robotic delivery.",
+      "dialect_markers_vn": "các bác ơi, mọi người nhé, đấy ạ, chuẩn chỉnh tận xưởng, rinh ngay",
+      "recommended_templates": [
+        "007"
+      ],
+      "recommended_categories": [
+        "Sức khoẻ",
+        "TPCN",
+        "Trà thảo mộc",
+        "Đông y"
+      ],
+      "description": "Giọng Nam Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
     }
   },
   "characters": {
@@ -551,18 +647,19 @@
       "enabled": true,
       "videos_per_character": 1,
       "lock_voice_to_character": true,
-      "default_voice": "v13_nam_bac_nang_luong_fenrir",
-      "voice_id": "097b403e-386f-41ab-811c-1305e623987e",
-      "voice_name": "Nam Bắc Đời Thường Năng Lượng (Fenrir)",
+      "default_voice": "v03_nv8_tu_nhien_mau003",
+      "voice_id": "",
+      "voice_name": "Mẫu 003 • Nam Bắc Trung Niên Tự Nhiên (Chuẩn Sức Khoẻ NV8)",
       "voice_region": "north",
       "voice_gender": "male",
-      "voice_tone": "energetic_sale",
-      "voice_prompt_en": "Vietnamese male everyday reviewer and neighborhood wellness advisor (around 42 years old), energetic, lively, folksy, down-to-earth, candid and relatable mid-baritone-tenor chest voice, crisp natural Northern Vietnamese (Hanoi accent) street-level conversational delivery, fast snappy speaking pace (55-62 syllables per 10 seconds) like an enthusiastic older brother chatting candidly across a home tea table, expressive punchy emphasis on colloquial words like 'nhá', 'đấy', 'luôn', 'em nói thật luôn', 'cực kỳ', 'chả đáng bao nhiêu', zero pauses between clauses. Keep the exact same energetic masculine Hanoi voice, pitch, accent, loudness, brisk speed and folksy relatable charm across every clip. No announcer voice, no slow documentary narrator tone, no robotic reading, no female resonance, no high-pitched female voice, no English accent.",
+      "voice_tone": "trustworthy_expert",
+      "voice_prompt_en": "Middle-aged Vietnamese male health and herbal wellness consultant (around 45-48 years old), warm, calm, authoritative and deeply trustworthy mid-low baritone chest voice, clear natural Northern Vietnamese (Hanoi accent) pronunciation, empathetic Eastern-Western wellness advisor delivery, conversational and reassuring tone as if advising family members directly across a wooden tea table, brisk engaging speaking pace (46-50 syllables per 10 seconds) with crisp Vietnamese consonants and accurate tonal contours, smooth connected prosody across sentence clauses without abrupt drops or pauses. Keep the exact same middle-aged male voice, baritone pitch, Hanoi accent, loudness, brisk speed and warm consultative style across every clip. No announcer voice, no shouting, no hype flash-sale screaming, no female resonance, no high-pitched voice, no English accent, no robotic delivery.",
       "appearance_en": "trustworthy 46-year-old middle-aged Vietnamese male health and herbal wellness consultant with friendly approachable facial features, natural masculine skin texture with visible pores and realistic subtle age lines around warm dark eyes, neat side-parted short black hair, wearing a crisp light sky-blue short-sleeve collared button-down shirt, classic silver wristwatch, clean natural hands with no tattoos, seated or standing calmly behind a consultation table",
       "preferred_image_model": "nano_banana",
       "sheet_template_id": "sheet_6panel_studio",
       "ref_image_file": "characters/nv8_ref.jpg",
-      "subtitle": "Nam Trung Niên Miền Bắc • Sơ Mi Đời Thường (Chuẩn Mẫu Sức Khoẻ)"
+      "subtitle": "Nam Trung Niên Miền Bắc • Sơ Mi Đời Thường (Chuẩn Mẫu Sức Khoẻ)",
+      "native_omni_voice": true
     },
     "nv9": {
       "key": "nv9",
@@ -588,9 +685,6 @@
       "subtitle": "Tóc buộc thấp thanh lịch • Sơ mi đời thường"
     }
   },
-  "default_videos_per_character": 1,
-  "default_image_model": "nano_banana",
-  "default_sheet_template_id": "sheet_6panel_studio",
   "custom_voices": [
     {
       "key": "nv1",
@@ -728,7 +822,7 @@
       "key": "v11_nam_bac_trung_nien_suc_khoe",
       "voice_id": "96532603-b278-4706-bd35-735c3a9c9d82",
       "name": "Giọng Miền Bắc (Hà Nội) (v11_nam_bac_trung_nien_suc_khoe)",
-      "gender": "female",
+      "gender": "male",
       "region": "north",
       "flow_slug": "sadaltager",
       "owner_profile": "leviettung04",
@@ -767,6 +861,46 @@
       },
       "project_id": "071be2da-b67a-47fc-9b74-8682837cb30a",
       "description": "Giọng Nam Miền Bắc (Hà Nội) — 🔥 Năng lượng cao • Chốt Sale"
+    },
+    {
+      "key": "v_u50_sadaltager_nhanh",
+      "voice_id": "ec13af1e-62cb-4a5e-859b-88eef359709c",
+      "name": "Nam Bắc U50 Lương Y Điềm Đạm Nhanh (Sadaltager)",
+      "gender": "male",
+      "region": "north",
+      "flow_slug": "sadaltager",
+      "owner_profile": "flow_acc_8",
+      "account_voice_ids": {
+        "flow_acc_8": "ec13af1e-62cb-4a5e-859b-88eef359709c"
+      },
+      "project_id": "071be2da-b67a-47fc-9b74-8682837cb30a",
+      "description": "Giọng Nam Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
+    },
+    {
+      "key": "v_u50_orus_nhanh",
+      "voice_id": "428a0665-e291-4b17-9a84-33965299be49",
+      "name": "Nam Bắc U50 Đĩnh Đạc Chuyên Gia Nhanh (Orus)",
+      "gender": "male",
+      "region": "north",
+      "flow_slug": "orus",
+      "owner_profile": "flow_acc_8",
+      "account_voice_ids": {
+        "flow_acc_8": "428a0665-e291-4b17-9a84-33965299be49"
+      },
+      "project_id": "071be2da-b67a-47fc-9b74-8682837cb30a",
+      "description": "Giọng Nam Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
+    },
+    {
+      "key": "v03_nv8_tu_nhien_mau003",
+      "voice_id": "",
+      "name": "Mẫu 003 • Nam Bắc Trung Niên Tự Nhiên (Chuẩn Sức Khoẻ NV8)",
+      "gender": "male",
+      "region": "north",
+      "flow_slug": "",
+      "owner_profile": "leviettung04",
+      "account_voice_ids": {},
+      "project_id": "7f17875b-4450-40a4-9362-d504f82eda57",
+      "description": "Giọng Nam Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
     }
   ]
 }

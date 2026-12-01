@@ -233,6 +233,43 @@ class TestHealthTemplateV2AndPostfullyCard(unittest.TestCase):
         for d in seen_discs:
             self.assertEqual(len(d.splitlines()), 2)
 
+    def test_06_approximate_price_tiers_first_frame_i2v_and_mau003_voice(self):
+        # 1) Không đọc đúng giá tiền lẻ cụ thể, tự động chuyển sang khoảng ước lượng
+        self.assertEqual(health_gen._format_spoken_price_vn("68.133đ")[0], "chưa tới một trăm nghìn")
+        self.assertEqual(health_gen._format_spoken_price_vn("148.026đ")[0], "hơn một trăm nghìn tí thôi")
+        self.assertEqual(health_gen._format_spoken_price_vn("185.000đ")[0], "chưa tới hai trăm nghìn")
+
+        san_low = health_gen.sanitize_health_spoken_vn("Hôm nay chỉ có sáu mươi tám nghìn thôi chị em ạ").lower()
+        self.assertNotIn("sáu mươi tám", san_low)
+        self.assertIn("chưa tới một trăm nghìn", san_low)
+
+        san_mid = health_gen.sanitize_health_spoken_vn("Trợ giá mở bán chỉ 148k thôi các bác ơi").lower()
+        self.assertNotIn("148", san_mid)
+        self.assertIn("hơn một trăm nghìn tí thôi", san_mid)
+
+        # 2) Project sinh ra mặc định bật use_first_frame_i2v=True, góc ảnh top_left_compact (310px), voice_id="" (Mẫu 003)
+        pdir = os.path.join(self.tmpdir, "proj_i2v_v27")
+        os.makedirs(os.path.join(pdir, "product_images"), exist_ok=True)
+        Image.new("RGB", (600, 600), (240, 245, 250)).save(os.path.join(pdir, "product_images", "prod_1.jpg"), quality=90)
+        res = health_gen.generate_project_from_template(
+            pid="99007",
+            pdir=pdir,
+            info_data={"name": "Trà Lá Mâm Xôi Tứ Vị", "price": "68133", "use_ai_script": False},
+            videos_per_character=1,
+        )
+        self.assertTrue(res.get("use_first_frame_i2v"))
+        v_first = next(iter(res["videos"].values()))
+        self.assertTrue(v_first.get("use_first_frame_i2v"))
+        self.assertEqual(v_first.get("voice_id"), "")
+        for sc in v_first["scenes"]:
+            self.assertTrue(sc.get("use_first_frame_i2v"))
+            self.assertFalse(sc.get("include_prod_uuid_in_video"))
+        with open(os.path.join(pdir, f"spec_{v_first['char_v']}.json"), encoding="utf-8") as f_sp:
+            spec_data = json.load(f_sp)
+        self.assertEqual(spec_data["overlay_layout"], "top_left_compact")
+        self.assertEqual(spec_data["overlay_box_size"], 310)
+        self.assertEqual(spec_data["speech_tempo"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

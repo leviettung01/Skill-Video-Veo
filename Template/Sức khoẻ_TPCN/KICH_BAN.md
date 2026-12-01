@@ -4,14 +4,19 @@ Tài liệu này là **System Skill chuẩn cho AI LLM & Generator** của Templ
 
 ---
 
-## 1. Nhân Vật, Giọng Đọc Năng Lượng & Luật Trang Phục Dân Sự
+## 1. Nhân Vật, Giọng Đọc Mẫu 003, Khóa Frame Đầu I2V & Luật Trang Phục Dân Sự
 
-- **Nhân vật khóa cứng mặc định**: **`nv8` — Nam Trung Niên Tư Vấn Sức Khoẻ (`v13_nam_bac_nang_luong_fenrir` — Giọng nam miền Bắc đời thường, mộc mạc, gần gũi, năng lượng cao, nhịp nói nhanh gọn 52–60 âm tiết/10s)**.
+- **Nhân vật khóa cứng mặc định**: **`nv8` — Nam Trung Niên Tư Vấn Sức Khoẻ (`v03_nv8_tu_nhien_mau003` — Giọng nam trung niên miền Bắc tự nhiên Mẫu 003, trầm ấm rõ chữ, nhịp nói gọn 44–49 âm tiết/10s để đọc trọn vẹn 100% câu chữ không bao giờ hụt từ cuối)**.
+- **CƠ CHẾ KHÓA FRAME ĐẦU (`use_first_frame_i2v: true` / `abra_i2v_10s`)**:
+  - Toàn bộ phân cảnh video đều dùng trực tiếp ảnh 2K nhân vật cầm sản phẩm làm **Frame đầu tiên cố định**, giữ nguyên 100% bối cảnh bàn trà, màu áo và sản phẩm trên tay.
 - **LUẬT THÉP TRANG PHỤC (CHỐNG VI PHẠM GIẢ MẠO Y TẾ TIKTOK)**:
   - **TUYỆT ĐỐI CẤM**: Áo blouse trắng bác sĩ/dược sĩ, áo scrubs phẫu thuật, ống nghe y tế, thẻ tên bệnh viện/nhà thuốc, bối cảnh phòng khám/bệnh viện/quầy thuốc tây y tế.
   - **BẮT BUỘC DÙNG**: Áo sơ mi nam đời thường lịch sự (*sơ mi cộc tay xanh nhạt như mẫu gốc `01..10`, sơ mi vải đũi cổ tàu màu kem/xanh than, áo polo nam trung niên*), ngồi sau bàn gỗ / khay trà gỗ trong phòng khách ấm cúng, kệ gỗ bày hũ thủy tinh thảo mộc, bình hoa sen, mèo thần tài hoặc chậu cây xanh.
 - **BỐ CỤC ẢNH PHỤ TRÊN GÓC (`top_left_compact`, `310px`)**:
   - Ảnh thành phần / sản phẩm phụ đặt gọn ở **góc trên bên trái (`28:34`)** từ Cảnh 2 trở đi, **TUYỆT ĐỐI KHÔNG đặt ảnh to giữa ngực che khuất người và hộp sản phẩm trên tay nhân vật**.
+- **LUẬT BÁO GIÁ ƯỚC LƯỢNG (CHỐNG VI PHẠM KHI ĐỔI GIÁ)**:
+  - **TUYỆT ĐỐI KHÔNG ĐỌC CON SỐ GIÁ TIỀN CỤ THỂ** (như *68 nghìn, 78k, 148 nghìn...*) vì khi nhà bán tăng/giảm giá khuyến mãi sẽ bị dính lỗi sai lệch giá.
+  - **CHỈ NÓI KHOẢNG ƯỚC LƯỢNG TỰ NHIÊN**: *"chưa tới một trăm nghìn"*, *"chỉ vài chục nghìn chưa tới một trăm ca thôi"*, *"chỉ hơn một trăm nghìn tí thôi"*, *"chưa tới hai trăm nghìn"*.
 
 ---
 

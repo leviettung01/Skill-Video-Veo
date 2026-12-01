@@ -794,7 +794,13 @@ def submit_scene_in_page(page, wiz, task):
         except Exception:
             pass
 
-    if (not prod_uuid or prod_uuid == ref_uuid) and not task.get("storyboard_only"):
+    raw_model = str(sc.get("model_key") or task.get("model_key") or task.get("flow_video_model") or "").strip().lower()
+    use_first_frame_i2v = bool(
+        sc.get("use_first_frame_i2v")
+        or task.get("use_first_frame_i2v")
+        or "_i2v_" in raw_model
+    )
+    if not use_first_frame_i2v and (not prod_uuid or prod_uuid == ref_uuid) and not task.get("storyboard_only"):
         return False, None, "Missing prod_uuid (Standard workflow requires [2K Ref Image + Product Image + Voice])"
 
     wf_uuid = str(uuid.uuid4())
@@ -804,40 +810,55 @@ def submit_scene_in_page(page, wiz, task):
     l_item = [None, None, None, None, m_uuid, wf_uuid]
     x_batch = [b_uuid, 1]
     dur_sec = int(sc.get("duration_sec") or task.get("scene_duration_sec") or 10)
-    raw_model = str(sc.get("model_key") or task.get("model_key") or task.get("flow_video_model") or "").strip().lower()
-    if raw_model.endswith(("_6s", "_8s", "_10s")):
-        model_key = sc.get("model_key") or task.get("model_key")
-    elif "1.2" in raw_model or "macaron" in raw_model:
-        model_key = f"macaron_cookie_r2v_{dur_sec}s"
-    else:
-        model_key = "abra_r2v_6s" if dur_sec <= 6 else ("abra_r2v_8s" if dur_sec <= 8 else "abra_r2v_10s")
     aspect_int = 1  # 9:16 portrait
-    ref_list = [[None, ref_uuid]] if task.get("storyboard_only") else [[None, ref_uuid], [None, prod_uuid]]
-    voice_list = [[voice_id]] if voice_id else []
-    item_g = [
-        h_prompt,
-        ref_list,
-        model_key,
-        aspect_int,
-        None,
-        l_item,
-        None,
-        voice_list,
-        None,
-        [],
-        [],
-    ]
 
-    def _build_mzza(rcap):
-        k_ctx = [None, 22, None, None, None, project_id, None, None, None, None, [rcap, 1]]
-        return [[item_g], k_ctx, x_batch]
+    if use_first_frame_i2v:
+        if raw_model.endswith(("_6s", "_8s", "_10s")) and "_i2v_" in raw_model:
+            model_key = sc.get("model_key") or task.get("model_key")
+        elif "1.2" in raw_model or "macaron" in raw_model:
+            model_key = f"macaron_cookie_i2v_{dur_sec}s"
+        else:
+            model_key = "abra_i2v_6s" if dur_sec <= 6 else ("abra_i2v_8s" if dur_sec <= 8 else "abra_i2v_10s")
+        item_g = [h_prompt, model_key, aspect_int, None, [None, ref_uuid], l_item]
+        rpc_vid_name = "eb1hJf"
+
+        def _build_vid_payload(rcap):
+            k_ctx = [None, 22, None, None, None, project_id, None, None, None, None, [rcap, 1]]
+            return [[item_g], k_ctx, x_batch]
+    else:
+        if raw_model.endswith(("_6s", "_8s", "_10s")):
+            model_key = sc.get("model_key") or task.get("model_key")
+        elif "1.2" in raw_model or "macaron" in raw_model:
+            model_key = f"macaron_cookie_r2v_{dur_sec}s"
+        else:
+            model_key = "abra_r2v_6s" if dur_sec <= 6 else ("abra_r2v_8s" if dur_sec <= 8 else "abra_r2v_10s")
+        ref_list = [[None, ref_uuid]] if task.get("storyboard_only") else [[None, ref_uuid], [None, prod_uuid]]
+        voice_list = [[voice_id]] if voice_id else []
+        item_g = [
+            h_prompt,
+            ref_list,
+            model_key,
+            aspect_int,
+            None,
+            l_item,
+            None,
+            voice_list,
+            None,
+            [],
+            [],
+        ]
+        rpc_vid_name = "MZZa6b"
+
+        def _build_vid_payload(rcap):
+            k_ctx = [None, 22, None, None, None, project_id, None, None, None, None, [rcap, 1]]
+            return [[item_g], k_ctx, x_batch]
 
     ok_v, inner_v, err_v = _post_flow_rpc(
         page,
         wiz,
         project_id,
-        "MZZa6b",
-        _build_mzza,
+        rpc_vid_name,
+        _build_vid_payload,
         "VIDEO_GENERATION",
         cookie_hdr=task.get("cookie_hdr") or "",
         prof_name=worker_prof,
@@ -861,13 +882,14 @@ def submit_scene_in_page(page, wiz, task):
         task["_mzza_inner_preview"] = str(inner_v)[:240]
     task["_mzza_got_server_uuid"] = got_server_uuid
     if not got_server_uuid:
-        print(f"⚠️ [{pid} | {sc_id}] MZZa6b không trả server UUID (fallback m_uuid={m_uuid[:8]}) | inner={task['_mzza_inner_preview']}", flush=True)
+        print(f"⚠️ [{pid} | {sc_id}] {rpc_vid_name} không trả server UUID (fallback m_uuid={m_uuid[:8]}) | inner={task['_mzza_inner_preview']}", flush=True)
     credits_left = inner_v[1] if len(inner_v) > 1 and isinstance(inner_v[1], int) else None
     if credits_left is not None and worker_prof and hasattr(gvt, "update_flow_account_credits_realtime"):
         gvt.update_flow_account_credits_realtime(worker_prof, credits_left)
     task["_last_credits_left"] = credits_left
-    prod_tag = f"+prod={prod_uuid[:8]}" if prod_uuid else ""
-    print(f"🚀 [{pid} | {sc_id}] Submitted MZZa6b (model={model_key} | ref={ref_uuid[:8]}{prod_tag} | TK:{worker_prof}) -> media_uuid={ret_uuid} (Credits: {credits_left})", flush=True)
+    prod_tag = "" if use_first_frame_i2v else (f"+prod={prod_uuid[:8]}" if prod_uuid else "")
+    ref_tag = f"first_frame={ref_uuid[:8]}" if use_first_frame_i2v else f"ref={ref_uuid[:8]}"
+    print(f"🚀 [{pid} | {sc_id}] Submitted {rpc_vid_name} (model={model_key} | {ref_tag}{prod_tag} | TK:{worker_prof}) -> media_uuid={ret_uuid} (Credits: {credits_left})", flush=True)
     return True, ret_uuid, None
 
 
@@ -1240,6 +1262,7 @@ def _build_variant_followup_tasks(t, gen_uuid, u_id, eff_proj_id, owner_acc, pdi
             "sc": sc,
             "scene_duration_sec": int(sc.get("duration_sec") or t.get("scene_duration_sec") or 10),
             "flow_video_model": flow_video_model,
+            "use_first_frame_i2v": bool(sc.get("use_first_frame_i2v") or t.get("use_first_frame_i2v")),
             "project_id": eff_proj_id,
             "owner_account": owner_acc,
             "ref_uuid": gen_uuid,
@@ -1586,6 +1609,7 @@ def main():
             base_char = m_nv.group(1) if m_nv else (ck_low if ck_low else "nv1")
             tpl_id_low = str(v_info.get("template_id") or prompts_data.get("template_id") or "").lower()
             is_pov_only = bool(v_info.get("pov_only") or "pov" in tpl_id_low or tpl_id_low == "do_an_vat")
+            use_i2v_var = bool(v_info.get("use_first_frame_i2v") or prompts_data.get("use_first_frame_i2v"))
             scene_dur_sec = int(v_info.get("scene_duration_sec") or prompts_data.get("scene_duration_sec") or 10)
             forced_single_prof = active_flow_accs[0]["profile_name"] if (len(active_flow_accs) == 1 and not multi_acc_enabled) else ""
             target_acc_chk = forced_single_prof or PROF_NAME
@@ -1679,6 +1703,7 @@ def main():
                             "project_id": project_id,
                             "char_id": char_id,
                             "pov_only": is_pov_only,
+                            "use_first_frame_i2v": use_i2v_var,
                             "scene_duration_sec": scene_dur_sec,
                             "flow_video_model": FLOW_VIDEO_MODEL,
                             "preferred_account": forced_single_prof or None,
@@ -1750,6 +1775,7 @@ def main():
                     "sc": sc,
                     "scene_duration_sec": int(sc.get("duration_sec") or scene_dur_sec),
                     "flow_video_model": FLOW_VIDEO_MODEL,
+                    "use_first_frame_i2v": bool(sc.get("use_first_frame_i2v") or use_i2v_var),
                     "preferred_account": forced_single_prof or saved_scene_acc or None,
                     "account_name": forced_single_prof or saved_scene_acc or None,
                     "owner_account": task_owner_acc,
@@ -3695,13 +3721,14 @@ def main():
                 else:
                     sc_id = t["sc"]["id"]
                     v_key = t["v_key"]
+                    is_i2v_sc = bool(t.get("use_first_frame_i2v") or (t.get("sc") or {}).get("use_first_frame_i2v"))
                     owner_acc = t.get("owner_account") or primary_prof_name
                     with QUEUE_LOCK:
                         cached_pair = acc_variant_uploads.get((prof_name, pid, v_key))
                     if cached_pair:
                         t["ref_uuid"], t["prod_uuid"] = cached_pair
                         t["owner_account"] = prof_name
-                    elif not t.get("prod_uuid"):
+                    elif not t.get("prod_uuid") and not is_i2v_sc:
                         u_id = ensure_single_prod_uuid(
                             pid, pdir, state, refs_state, t["base_char"], eff_proj_id, t["primary_prod_img"], pg=pg, wiz=wiz, cur_acc=prof_name
                         )
@@ -3738,24 +3765,25 @@ def main():
                                                 refs_state["variants"][v_key]["owner_account"] = prof_name
                                                 refs_state["variants"][v_key]["owner_project_id"] = eff_proj_id
                                         time.sleep(1.0)
-                                new_prod_u = ensure_single_prod_uuid(
-                                    pid,
-                                    pdir,
-                                    state,
-                                    refs_state,
-                                    t["base_char"],
-                                    eff_proj_id,
-                                    t["primary_prod_img"],
-                                    pg=pg,
-                                    wiz=wiz,
-                                    cur_acc=prof_name,
-                                    force_reupload=need_force_reup,
-                                )
-                                if new_prod_u:
-                                    t["prod_uuid"] = new_prod_u
+                                if not is_i2v_sc:
+                                    new_prod_u = ensure_single_prod_uuid(
+                                        pid,
+                                        pdir,
+                                        state,
+                                        refs_state,
+                                        t["base_char"],
+                                        eff_proj_id,
+                                        t["primary_prod_img"],
+                                        pg=pg,
+                                        wiz=wiz,
+                                        cur_acc=prof_name,
+                                        force_reupload=need_force_reup,
+                                    )
+                                    if new_prod_u:
+                                        t["prod_uuid"] = new_prod_u
                                 with QUEUE_LOCK:
-                                    if t.get("ref_uuid") and t.get("prod_uuid"):
-                                        acc_variant_uploads[(prof_name, pid, v_key)] = (t["ref_uuid"], t["prod_uuid"])
+                                    if t.get("ref_uuid") and (t.get("prod_uuid") or is_i2v_sc):
+                                        acc_variant_uploads[(prof_name, pid, v_key)] = (t["ref_uuid"], t.get("prod_uuid"))
                                         for _q_sib in pending_queue:
                                             if (
                                                 _q_sib.get("pid") == pid
@@ -3764,7 +3792,8 @@ def main():
                                                 and _q_sib.get("owner_account") == prof_name
                                             ):
                                                 _q_sib["ref_uuid"] = t["ref_uuid"]
-                                                _q_sib["prod_uuid"] = t["prod_uuid"]
+                                                if t.get("prod_uuid"):
+                                                    _q_sib["prod_uuid"] = t["prod_uuid"]
                                 t["owner_account"] = prof_name
                                 if prof_name == primary_prof_name:
                                     save_prod_state(pdir, state, refs_state)
