@@ -238,15 +238,15 @@ def main():
             pass
     build_ass(spec, ass, scene_durations, subtitle_settings=sub_settings)
 
-    # Nếu có dòng khuyến cáo chuẩn Policy ngành Sức khoẻ / TPCN thì chèn tĩnh ở đáy màn hình
+    # Nếu có dòng khuyến cáo chuẩn Policy ngành Sức khoẻ / TPCN thì chèn chữ trắng viền đen sắc nét 2 dòng (KHÔNG hộp nền đen, chuẩn mẫu thực chiến)
     disclaimer_txt = str(spec.get("health_disclaimer_text") or "").strip()
     if disclaimer_txt and os.path.isfile(ass):
         try:
             with open(ass, "r", encoding="utf-8") as f_ass:
                 ass_content = f_ass.read()
             disc_style = (
-                "Style: HealthDisc,Arial,26,&H00F2F2F2,&H00F2F2F2,&H64000000,"
-                "&HA8141820,0,0,0,0,100,100,0,0,3,1.5,0,2,40,40,48,1\n"
+                "Style: HealthDisc,DejaVu Sans,30,&H00FFFFFF,&H00FFFFFF,&H00000000,"
+                "&H00000000,-1,0,0,0,100,100,0,0,1,2.6,0,2,36,36,46,1\n"
             )
             ass_content = ass_content.replace("[Events]\n", disc_style + "\n[Events]\n", 1)
             disc_clean = disclaimer_txt.replace("\n", "\\N")

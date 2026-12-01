@@ -198,6 +198,41 @@ class TestHealthTemplateV2AndPostfullyCard(unittest.TestCase):
         self.assertEqual(t007.get("script_mode"), "auto_diverse")
         self.assertGreaterEqual(len(t007.get("script_mode_options") or []), 9)
 
+    def test_05_civilian_attire_anti_hallucination_and_disclaimers(self):
+        # Đảm bảo sanitize_civilian_outfit_and_setting loại sạch áo blouse / dược sĩ
+        o_clean, s_clean = health_gen.sanitize_civilian_outfit_and_setting(
+            "wearing a crisp white pharmacist lab coat with stethoscope",
+            "standing behind a clinical hospital pharmacy counter",
+        )
+        self.assertNotIn("lab coat", o_clean.lower())
+        self.assertNotIn("stethoscope", o_clean.lower())
+        self.assertNotIn("hospital", s_clean.lower())
+
+        # Đảm bảo prompt dương tính của video không chứa từ khoá kích hoạt AI vẽ thừa tripod / giỏ hàng / bong bóng CMT
+        for aid in health_gen.HEALTH_SCRIPT_ARCHETYPES:
+            uses_cmt = health_gen.HEALTH_SCRIPT_ARCHETYPES[aid]["uses_comment_card"]
+            for sc_n in (1, 2, 3, 4):
+                vp = health_gen.build_health_continuous_video_prompt(
+                    scene_num=sc_n,
+                    timed_lines=['[0.0-3.3s] "Một,"', '[3.3-6.6s] "hai,"', '[6.6-10.0s] "ba."'],
+                    voice_prompt_en="Warm Northern Vietnamese male voice",
+                    prod_type_en="herbal tea box",
+                    enable_comment_hook=uses_cmt,
+                    archetype_id=aid,
+                    is_female=False,
+                )
+                pos_part = vp.split("Negative:")[0].lower()
+                self.assertNotIn("on tripod", pos_part)
+                self.assertNotIn("comment card", pos_part)
+                self.assertNotIn("comment overlay", pos_part)
+                self.assertNotIn("shopping cart", pos_part)
+
+        # Đảm bảo bộ câu miễn trừ trách nhiệm luôn chuẩn 2 dòng không trùng lặp sát nhau
+        seen_discs = {health_gen.pick_health_disclaimer({}, {}, f"pid_{i}") for i in range(1, 15)}
+        self.assertGreaterEqual(len(seen_discs), 4)
+        for d in seen_discs:
+            self.assertEqual(len(d.splitlines()), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

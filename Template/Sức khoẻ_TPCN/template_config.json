@@ -72,10 +72,21 @@
   "comment_pos_y": 840,
   "postprocess_speech_continuity": true,
   "max_internal_pause_sec": 0.35,
-  "overlay_layout": "top_left_compact",
-  "overlay_box_size": 320,
+  "overlay_layout": "health_center_showcase",
+  "overlay_box_size": 720,
   "enable_health_disclaimer": true,
-  "health_disclaimer_text": "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+  "randomize_health_disclaimer": true,
+  "health_disclaimer_text": "Tác dụng trải nghiệm sản phẩm là của chính tôi.\nKết quả với mỗi người dùng có thể khác nhau.",
+  "health_disclaimer_pool": [
+    "Tác dụng trải nghiệm sản phẩm là của chính tôi.\nKết quả với mỗi người dùng có thể khác nhau.",
+    "Thực phẩm này không phải là thuốc,\nkhông có tác dụng thay thế thuốc chữa bệnh.",
+    "Hiệu quả của sản phẩm phù hợp và tùy thuộc\nvào cơ địa của từng người sử dụng.",
+    "Chia sẻ dựa trên cảm nhận cá nhân và thông tin bao bì.\nHiệu quả tùy thuộc vào cơ địa của mỗi người.",
+    "Sản phẩm hỗ trợ chăm sóc sức khỏe hàng ngày,\nkhông có tác dụng thay thế thuốc chữa bệnh.",
+    "Trải nghiệm thực tế từ cá nhân người dùng.\nKết quả nhanh hay chậm tùy cơ địa mỗi người.",
+    "Đọc kỹ hướng dẫn sử dụng trên bao bì trước khi dùng.\nHiệu quả sản phẩm tùy thuộc cơ địa từng người.",
+    "Sản phẩm không phải là thuốc chữa bệnh.\nKết quả sử dụng có thể khác nhau ở mỗi người."
+  ],
   "has_subtitles": true,
   "tags": [
     "6 Kịch Bản AI Sức Khoẻ",
@@ -159,18 +170,18 @@
       "setting_en": "seated behind a wooden consultation table with a tidy dark-grey felt table mat in a traditional Vietnamese Oriental herbal wellness studio, with wooden shelves behind him holding clear glass apothecary jars filled with dried ginseng, turmeric slices, lotus seeds, and medicinal herbs beside a soft mint-blue curtain"
     },
     {
-      "id": "quay_duoc_si_hien_dai",
-      "style": "Phòng Tư Vấn Sức Khỏe & Tủ Kính Dược Phẩm Hiện Đại",
+      "id": "ke_go_meo_than_tai_tra",
+      "style": "Phòng Khách Kệ Gỗ Sáng, Mèo Thần Tài & Bàn Trà Ấm Cúng",
       "demo_image": "03_bg_quay_duoc_si_hien_dai.jpg",
-      "outfit_en": "wearing a crisp light-blue collared shirt under a clean open white pharmacist consultation coat",
-      "setting_en": "seated behind a clean light-wood consultation desk in a bright modern Vietnamese pharmacy and nutritionist office, with illuminated white glass-door supplement display cabinets and a minimalist botanical ink scroll softly visible in the background"
+      "outfit_en": "wearing a crisp neat light sky-blue short-sleeve collared button-down casual shirt and a classic silver wristwatch (strictly everyday civilian attire, NO white coat)",
+      "setting_en": "seated behind a warm dark-wood slatted tea tray table in a cozy Vietnamese home tea and herbal room, with light-wood display shelves behind him holding herbal tea boxes, a lucky beckoning cat figurine, and fresh green indoor bamboo stalks softly in focus"
     },
     {
       "id": "ban_tra_go_chuyen_gia",
-      "style": "Góc Bàn Trà Gỗ Chuyên Gia Sức Khỏe Ấm Cúng",
+      "style": "Góc Bàn Trà Gỗ & Kệ Thảo Mộc Gia Đình Ấm Cúng",
       "demo_image": "04_bg_ban_tra_go_chuyen_gia.jpg",
-      "outfit_en": "wearing a neat light sky-blue short-sleeve collared polo shirt and a classic silver wristwatch",
-      "setting_en": "seated behind a polished wooden table with a carved rosewood tea tray in a warm home-clinic wellness consultation room, with warm backlit wooden shelves of herbal boxes, trailing green pothos plants, and warm brown curtains behind him"
+      "outfit_en": "wearing a neat light sky-blue short-sleeve collared polo shirt and a classic silver wristwatch (strictly everyday civilian attire, NO white coat)",
+      "setting_en": "seated behind a polished wooden table with a carved rosewood tea tray in a warm Vietnamese home living-room tea corner, with warm backlit wooden shelves of herbal tea boxes, trailing green pothos plants, and warm brown curtains behind him"
     }
   ],
   "sample_products": [

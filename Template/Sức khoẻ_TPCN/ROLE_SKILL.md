@@ -1,44 +1,21 @@
-# 🩺 ROLE SKILL & HỆ THỐNG 6 KHUNG KỊCH BẢN VIDEO SỨC KHOẺ / TPCN V2.0 (TEMPLATE #007)
+# 🩺 ROLE SKILL & BỘ HOOK NẶNG VIDEO SỨC KHOẺ / TPCN V2.5 (TEMPLATE #007)
 
-## 1. Đúc kết từ 24 Video Mẫu Thực Chiến (`video mẫu` + `video mẫu/hook mới`)
+## 1. Nhân Vật Chuẩn & Luật Chống Trang Phục Y Tế TikTok
 
-Qua phân tích trọn bộ các video chuyển đổi đơn hàng cao nhất ngành Sức khoẻ, Thực phẩm bảo vệ sức khoẻ (TPCN), Trà thảo mộc Đông Y & Dược mỹ phẩm (*Kem bôi mũi trẻ em, Trà tâm sen, Đại tràng Anvida, Kem đánh răng thảo mộc Thái, Hồng trà mâm xôi nội tiết nữ, Gel mờ sẹo, DrVitality Gan...*), cấu trúc kịch bản thắng lớn luôn hội tụ **4 mắt xích bán hàng xuyên suốt** kết hợp **6 cách mở Hook phong phú** (chứ không chỉ bó hẹp ở 1 kiểu đọc CMT):
+- **Nhân vật mặc định**: **`nv8` — Nam Trung Niên Tư Vấn Sức Khoẻ (46 tuổi, giọng Bắc trầm ấm đời thường `v11_nam_bac_trung_nien_suc_khoe`)**.
+- **Tuyệt đối tuân thủ chính sách TikTok Shop**:
+  - **CẤM 100%** trang phục bác sĩ, áo blouse trắng dược sĩ, áo phẫu thuật scrubs, ống nghe, bảng tên y tế, quầy thuốc tây bệnh viện/phòng khám.
+  - Chỉ sử dụng trang phục đời thường lịch sự: áo sơ mi cộc tay xanh nhạt, sơ mi đũi cổ tàu, áo polo trung niên gọn gàng tại bàn trà gỗ, kệ hũ thủy tinh thảo mộc hoặc phòng khách ấm cúng.
 
-### 1.1. Xương sống 4 tầng bán hàng bắt buộc (40s = 4 cảnh × 10s nói liền một mạch)
-1. **Cảnh 1 (0–10s) — HOOK GIỮ CHÂN 3 GIÂY ĐẦU & MỞ NỖI ĐAU**:
-   - Đánh thẳng sự chú ý bằng 1 trong **6 Khung Kịch Bản** bên dưới, chuyển mượt sang nỗi khổ thực tế khách đang chịu đựng.
-2. **Cảnh 2 (10–20s) — ĐÀO SÂU NỖI ĐAU & TRAO GIẢI PHÁP CHÍNH HÃNG**:
-   - Nối tiếp vế câu Cảnh 1 về hậu quả nếu chịu đựng hoặc xử lý sai cách -> nâng rõ lọ/hộp sản phẩm thật trên tay, nêu định vị giải pháp chăm sóc từ gốc.
-3. **Cảnh 3 (20–30s) — PHÂN TÍCH THÀNH PHẦN VÀNG & ĐỘ LÀNH TÍNH**:
-   - Bóc tách 3–5 thảo dược / hoạt chất định lượng minh bạch, giải thích cảm giác êm dịu lành tính khi dùng đều đặn.
-4. **Cảnh 4 (30–40s) — BÁN HÀNG: ĐÁNH GIÁ 5 SAO + NEO GIÁ TRỢ GIÁ + CHỐT GIỎ HÀNG GÓC TRÁI**:
-   - Hướng dẫn liều dùng gọn nhẹ + quy cách hộp dùng dôi cả tháng + nêu bằng chứng hàng ngàn đánh giá 5 sao + neo giá gốc bên ngoài cao hơn mức kênh đang trợ giá hôm nay -> mời bấm giỏ hàng góc trái màn hình.
+## 2. Cấu Trúc 4 Tầng & Bộ 6 Khung Hook Nặng Thực Chiến (`video mẫu/hook mới`)
 
-### 1.2. 6 Khung Kịch Bản Linh Hoạt (`script_mode`)
-- **Nhóm Hook Trực Tiếp — Không chèn Sticker CMT (`all_no_cmt`)**:
-  1. `challenge_dare` (**🔥 Thách đố tự tin & Khẳng định trải nghiệm**): *"Em đố các bác nào... mà chăm đều dòng này vẫn còn... đấy! Em làm tư vấn lâu năm dám khẳng định tự tin vậy luôn..."*
-  2. `mistake_warning` (**⚠️ Cảnh báo sai lầm thói quen hằng ngày**): Chặn đứng thói quen xử lý tạm bợ gây hại (*quệt giấy khô rát mũi, uống nước đá giải nhiệt tạm, dán cao nóng qua ngày...*) rồi trao giải pháp chuẩn.
-  3. `symptom_checklist` (**🩺 Điểm danh 3 triệu chứng báo động trúng tim đen**): Giơ ngón tay đếm đúng 3 biểu hiện cơ thể đang kêu cứu khiến người xem giật mình dừng lướt.
-- **Nhóm Hook Rep CMT Khách Hàng — Có Sticker Bình Luận chuẩn `postfully.app` (`all_with_cmt`)**:
-  4. `reverse_complaint_cmt` (**😂 Rep CMT Khách "trách yêu" vì cải thiện nhanh**): Khách cũ giả vờ "mắng yêu" vì mới dùng nửa hộp đã ngủ sâu / êm bụng / sáng răng quá -> đáp duyên dáng rồi dẫn sang nỗi đau chung.
-  5. `pain_confession_cmt` (**💬 Rep CMT Tâm sự nỗi khổ khó nói**): Đọc tâm sự thật của khách bị lâu năm (*bia rượu nóng gan, mất ngủ 3 giờ sáng, hút thuốc ố răng...*) -> đồng cảm trấn an ngay.
-  6. `skeptic_deal_cmt` (**🤝 Rep CMT Hoài nghi lâu năm & Chốt kèo uy tín**): Đọc CMT khách từng tốn tiền nhiều nơi chưa ưng -> đáp tự tin đĩnh đạc, mời kiểm chứng đánh giá 5 sao thực tế trong giỏ hàng.
-- **Chế độ Mặc định (`auto_diverse`)**: Tự động xoay vòng đủ cả 6 khung kịch bản trên khi tạo nhiều video cho 1 sản phẩm, giúp kênh có nội dung cực kỳ đa dạng không trùng lặp.
+1. **Cảnh 1 (0–10s)**: Tung **Hook Nặng** giữ chân tức thì (*Thách đố cược thẳng mặt / Hỏi vặn ngược "không bay bay mới lạ" / Rep CMT gạch đỏ xây nhà hỏi sao không bán hộp to / Rep CMT khổ tâm vợ không cho hôn lốc xoáy / Rep CMT trách yêu ngủ 14 tiếng / Rep CMT thách thưởng 1 tỷ / Chặn sai lầm gây xót*).
+2. **Cảnh 2 (10–20s)**: Xoáy sâu nỗi khổ sinh hoạt đời thường (*ôm bụng chạy nhà vệ sinh, đánh rắm bùm bụp, sụt sịt há mồm thở, sâu ăn ê buốt tận đỉnh đầu, chảy siro chân răng...*) & đưa sản phẩm giải quyết trực diện.
+3. **Cảnh 3 (20–30s)**: Bóc tách bảng thành phần thảo dược thật trên bao bì + cảm giác dễ uống/êm dịu lành tính (kèm khung B-roll `health_center_showcase` ở trung tâm dưới).
+4. **Cảnh 4 (30–40s)**: Nhắc hàng ngàn lượt bán đánh giá 5 sao + mức trợ giá hời (*"chả đáng bao nhiêu, hết sale giá thay đổi"*) + chỉ giỏ hàng góc trái.
 
----
+## 3. Đồ Họa Hậu Kỳ Chuẩn Mẫu Gốc (`60 FPS`)
 
-## 2. Chuẩn Đồ Hoạ Sticker Bình Luận TikTok (`postfully.app`)
-
-Module `flow_final_pipeline/scripts/tiktok_comment_card.py` vẽ Sticker Bình Luận giống hệt 100% mẫu `https://postfully.app/tools/tiktok-comment-generator/`:
-- **4x Supersampling** khử răng cưa sắc nét tuyệt đối ở độ phân giải 1080p.
-- Khung bong bóng trắng tinh `#FFFFFF` tự co giãn độ rộng vừa khít chữ (`auto-fit width`), bo tròn 3 góc `R=21px`, góc dưới bên trái hạ thẳng đứng tạo **đuôi thoại nhọn vát chéo 45° bo tròn đầu mút** chuẩn Postfully.
-- Avatar tròn nền xám nhạt `#CCD6DD` với hình bóng người `#657786` có khe cổ tách bạch.
-- Dòng tiêu đề xám `#696C72` (`Trả lời bình luận của <username>` hoặc `Reply to <username>'s comment`) + chữ bình luận đậm `#12141D` hỗ trợ **Emoji màu gốc (`Segoe UI Emoji`)**.
-- Đặt căn lề trái (`pos_x = 48`, `pos_y = 840`) ngay tầm ngực trên bàn tư vấn từ `0.0s` tới đúng giây đọc xong bình luận (~`4.9s`).
-
----
-
-## 3. Tuân Thủ Policy Sức Khoẻ & Hậu Kỳ Voice Liền Mạch
-
-- **Lọc ngôn từ chuẩn Policy & Văn minh**: Giữ trọn độ "bén" và năng lượng thuyết phục của video viral nhưng tự động loại bỏ hoàn toàn các câu thề thốt phản cảm và từ cấm y tế (*"thuốc chữa bệnh", "đặc trị", "khỏi 100%", "dứt điểm", "TikTok", "Shopee"*). Tự động đính kèm dòng khuyến cáo chuẩn Bộ Y Tế ở đáy khung hình.
-- **Hậu kỳ `speech_continuity_postproc.py`**: Whisper `word_timestamps` + RMS 10ms tự động cắt bỏ khoảng lặng thừa đầu/cuối/giữa câu (`>0.35s`) và lọc bỏ từ bị AI đọc lặp hoặc đọc vòng lần 2.
+- **Sticker Bình Luận Postfully (`tiktok_comment_card.py`)**: Bong bóng trắng `#FFFFFF` khử răng cưa `4x`, đuôi thoại vát 45° sát mép trái, avatar `#CCD6DD` ở đầu Cảnh 1 cho các kịch bản Rep CMT.
+- **Khung B-roll trung tâm (`health_center_showcase`)**: Hiển thị ảnh cận cảnh thành phần / cách dùng ở giữa-dưới màn hình từ giữa Cảnh 2 hết Cảnh 3, giữ rõ gương mặt nhân vật `NV8` phía trên.
+- **Dòng khuyến cáo Random 2 dòng (Chữ trắng `#FFFFFF` viền đen sắc nét, không hộp nền đen)**: Tự động chọn ngẫu nhiên từ kho câu khuyến cáo thực chiến (*"Tác dụng trải nghiệm sản phẩm là của chính tôi. Kết quả với mỗi người dùng có thể khác nhau."*, *"Thực phẩm này không phải là thuốc..."*, *"Hiệu quả tùy thuộc vào cơ địa từng người..."*).

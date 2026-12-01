@@ -179,8 +179,7 @@ HEALTH_POLICY_REPL = (
     (r"\btiktok\b", "kênh"),
     (r"\bshopee\b", "cửa hàng"),
     (r"\blazada\b", "cửa hàng"),
-    (r"\blàm\s+con\s+chó\b", "xin chịu trách nhiệm"),
-    (r"\bvả\s+vào\s+mặt\b", "phản hồi thẳng cho em"),
+    (r"\blàm\s+con\s+chó\b", "chịu phạt tới bến"),
     (r"\băn\s+cứt\b", "chịu phạt ngay"),
     (r"\bcứt\b", "phân"),
     (r"\bthuốc\s+tiên\b", "dòng thảo mộc quý"),
@@ -188,14 +187,59 @@ HEALTH_POLICY_REPL = (
     (r"\bchữa\s+khỏi\b", "hỗ trợ cải thiện"),
     (r"\bchữa\s+bệnh\b", "hỗ trợ sức khoẻ"),
     (r"\bđặc\s+trị\b", "hỗ trợ chuyên sâu"),
-    (r"\btrị\s+dứt\s+điểm\b", "hỗ trợ cải thiện rõ rệt"),
-    (r"\bdứt\s+điểm\b", "cải thiện tốt"),
-    (r"\bkhỏi\s+hẳn\s*100%\b", "cải thiện rõ"),
-    (r"\bcam\s+kết\s*100%\b", "yên tâm sử dụng"),
+    (r"\btrị\s+dứt\s+điểm\b", "bay bay êm ru"),
+    (r"\bkhỏi\s+hẳn\s*100%\b", "bay bay rõ rệt"),
+    (r"\bcam\s+kết\s*100%\b", "tự tin khẳng định"),
     (r"\b100%\b", "trọn vẹn"),
     (r"\bsố\s*1\s*việt\s*nam\b", "rất được tin dùng"),
     (r"\btốt\s+nhất\s+thế\s+giới\b", "rất đáng tin cậy"),
 )
+
+HEALTH_DISCLAIMERS_POOL = (
+    "Tác dụng trải nghiệm sản phẩm là của chính tôi.\nKết quả với mỗi người dùng có thể khác nhau.",
+    "Thực phẩm này không phải là thuốc,\nkhông có tác dụng thay thế thuốc chữa bệnh.",
+    "Hiệu quả của sản phẩm phù hợp và tùy thuộc\nvào cơ địa của từng người sử dụng.",
+    "Chia sẻ dựa trên cảm nhận cá nhân và thông tin bao bì.\nHiệu quả tùy thuộc vào cơ địa của mỗi người.",
+    "Sản phẩm hỗ trợ chăm sóc sức khỏe hàng ngày,\nkhông có tác dụng thay thế thuốc chữa bệnh.",
+    "Trải nghiệm thực tế từ cá nhân người dùng.\nKết quả nhanh hay chậm tùy cơ địa mỗi người.",
+    "Đọc kỹ hướng dẫn sử dụng trên bao bì trước khi dùng.\nHiệu quả sản phẩm tùy thuộc cơ địa từng người.",
+    "Sản phẩm không phải là thuốc chữa bệnh.\nKết quả sử dụng có thể khác nhau ở mỗi người.",
+)
+
+
+def pick_health_disclaimer(cfg: dict, info_data: dict, seed_key: str) -> str:
+    if not bool((info_data or {}).get("enable_health_disclaimer", (cfg or {}).get("enable_health_disclaimer", True))):
+        return ""
+    explicit = str((info_data or {}).get("health_disclaimer_text") or "").strip()
+    if explicit:
+        return explicit
+    pool = list((cfg or {}).get("health_disclaimer_pool") or HEALTH_DISCLAIMERS_POOL)
+    if not pool:
+        return HEALTH_DISCLAIMERS_POOL[0]
+    if bool((cfg or {}).get("randomize_health_disclaimer", True)):
+        import hashlib
+        h = int(hashlib.md5(str(seed_key or "0").encode("utf-8")).hexdigest()[:8], 16)
+        return str(pool[h % len(pool)]).strip()
+    return str((cfg or {}).get("health_disclaimer_text") or pool[0]).strip()
+
+
+_BANNED_MEDICAL_ATTIRE_RE = (
+    (r"\b(?:white\s+)?(?:lab|doctor|medical|pharmacist|physician|clinical)\s+(?:coat|blouse|jacket|uniform|gown|smock)s?\b", "crisp casual short-sleeve collared shirt"),
+    (r"\b(?:under\s+a\s+clean\s+open\s+white\s+[^\.,;]+)\b", "in everyday smart-casual civilian attire"),
+    (r"\b(?:scrubs|stethoscope|medical\s+badge|name\s+badge)\b", "classic wristwatch"),
+    (r"\b(?:pharmacy|hospital|clinic|dental\s+clinic|medical\s+office|dispensary)\b", "warm wooden tea and herbal room"),
+    (r"\bpharmacist(?:-advisor)?\b", "wellness advisor"),
+)
+
+
+def sanitize_civilian_outfit_and_setting(outfit_en: str, setting_en: str) -> tuple[str, str]:
+    """Ensure 100% TikTok compliance: strictly forbid doctor/pharmacist coats, scrubs, stethoscopes, or clinics."""
+    o = str(outfit_en or "").strip() or "wearing a crisp neat light sky-blue short-sleeve collared button-down casual shirt and a classic silver wristwatch"
+    st = str(setting_en or "").strip() or "seated behind a warm wooden tea table in a cozy Vietnamese herbal tea room with wooden shelves behind him"
+    for pat, repl in _BANNED_MEDICAL_ATTIRE_RE:
+        o = re.sub(pat, repl, o, flags=re.IGNORECASE)
+        st = re.sub(pat, repl, st, flags=re.IGNORECASE)
+    return o, st
 
 
 def load_template_config(config_path: str = None) -> dict:
@@ -491,18 +535,18 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         return {
             "category": "liver_detox",
             "prod_spoken": brand,
-            "challenge_l1": "Em đố bác nào hay thức khuya tiếp khách bia rượu thường xuyên",
-            "challenge_l2": "mà sáng dậy vẫn uể oải đắng miệng khi chăm đều lọ này đấy,",
-            "challenge_l3": "em tư vấn lâu năm dám khẳng định tự tin với các bác vậy luôn,",
-            "reverse_cmt": "Mới uống nửa lọ mà chồng chị ăn ngon ngủ kỹ quá, tối chẳng thức khuya nữa em 😂",
-            "reverse_l2": "Dạ cơ thể được thanh lọc nhẹ nhõm nên anh ngủ sâu đó chị,",
-            "reverse_l3": "chứ trước nhiều bác cứ chủ quan để lá gan quá tải kéo dài,",
-            "confession_cmt": "Anh bia rượu tiếp khách 5 năm nay, người cứ nóng bức nổi mẩn ngứa lưng quá em ạ.",
-            "confession_l2": "Dạ rất nhiều anh trung niên bận rộn đang gặp đúng tình trạng này,",
-            "confession_l3": "người bức bối mệt lừ chính là lúc lá gan lên tiếng cầu cứu,",
-            "skeptic_cmt": "Anh uống đủ loại trà mát gan rồi người vẫn nóng hầm hập, lọ này ổn thật không em?",
-            "skeptic_l2": "Dạ anh trải nghiệm đúng một lọ này sẽ thấy khác hẳn trà thường,",
-            "skeptic_l3": "vì nước mát bên ngoài chỉ dịu tạm chứ chưa chăm sâu bên trong,",
+            "challenge_l1": "Em đố bác nào bia rượu nóng trong nổi mẩn ngứa khắp lưng",
+            "challenge_l2": "mà uống đều lọ này vẫn đắng miệng đấy cứ đến vả thẳng mặt em,",
+            "challenge_l3": "em nói thật sự uống đều nó không bay bay nóng bức mới chuyện lạ,",
+            "reverse_cmt": "Mới uống nửa lọ mà gan mát ngủ kỹ quá, sáng sao không bán hộp to luôn em? 😂",
+            "reverse_l2": "Dạ chưa hết một lọ người đã nhẹ tênh thì mua lọ to làm gì chị,",
+            "reverse_l3": "chứ bác nào tiếp khách bia rượu người nóng hầm hập mới thấy khổ,",
+            "confession_cmt": "Anh bia rượu tiếp khách 5 năm nay, người nóng mẩn ngứa đắng miệng khổ tâm lắm em ạ.",
+            "confession_l2": "Dùng ngay và luôn cho em anh nhá không êm đến vả thẳng mặt em,",
+            "confession_l3": "người bức bối mệt lừ chính là lúc lá gan đang kêu cứu dữ dội,",
+            "skeptic_cmt": "Uống đủ loại mát gan rồi vẫn nóng rát, làm dịu được anh thưởng mày 1 tỷ!",
+            "skeptic_l2": "Không cần cho em một tỷ đâu anh ơi chỉ cần lấy đúng một lọ này,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc hàng ngàn đánh giá năm sao biết em nói thật,",
             "mistake_l1": "Bác nào hay bia rượu nóng trong dừng ngay việc chỉ uống nước đá",
             "mistake_l2": "hoặc pha nước ngọt giải nhiệt cho đỡ khát lúc nửa đêm đi nhé,",
             "mistake_l3": "làm vậy chỉ mát họng tức thời chứ lá gan vẫn đang quá tải,",
@@ -526,18 +570,18 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         return {
             "category": "sleep_herbal",
             "prod_spoken": brand,
-            "challenge_l1": "Em đố cô bác nào cứ đặt lưng xuống giường là trằn trọc tới sáng",
-            "challenge_l2": "mà uống đều tách trà ấm này buổi tối vẫn còn thao thức đấy,",
-            "challenge_l3": "cơn buồn ngủ tự nhiên kéo đến êm ru lúc nào không hay luôn,",
-            "reverse_cmt": "12 tiếng rồi chồng chị vẫn ngủ say chưa thèm dậy, trà nhạy thế hả em 😊",
-            "reverse_l2": "Dạ lâu ngày anh mới có giấc ngủ sâu trọn vẹn bù sức đó chị,",
-            "reverse_l3": "chứ cô bác nào mất ngủ kinh niên mới hiểu đêm dài khổ cỡ nào,",
-            "confession_cmt": "Cô mất ngủ 4 năm nay, mắt nhắm mà đầu cứ nghĩ đến 3 giờ sáng cháu ơi.",
-            "confession_l2": "Dạ thương cô quá, lớn tuổi thần kinh căng thẳng rất dễ gặp cảnh này,",
-            "confession_l3": "càng nhắm mắt ép ngủ tim càng đập nhanh, sáng dậy đầu nặng trĩu,",
-            "skeptic_cmt": "Chú uống bao loại lá sắc rồi đêm vẫn thức trắng, hộp này êm giấc thật không?",
-            "skeptic_l2": "Dạ chú pha đúng một gói ấm trước khi đi ngủ bốn mươi phút,",
-            "skeptic_l3": "thảo mộc phối chuẩn tỉ lệ nên thơm thanh chứ không gắt như tự đun,",
+            "challenge_l1": "Em đố cô bác nào đặt lưng xuống giường là trằn trọc tới sáng",
+            "challenge_l2": "mà tối uống tách trà này vẫn thức đấy cứ đến vả thẳng mặt em,",
+            "challenge_l3": "uống đều mỗi tối cơn buồn ngủ không kéo đến êm ru mới chuyện lạ,",
+            "reverse_cmt": "14 tiếng rồi chồng chị chưa thèm dậy chết dở thật em ạ, ngủ ly bì mãi ko em?",
+            "reverse_l2": "Không đâu chị ơi uống vào ngủ ngon quá nên anh ngủ quên báo thức,",
+            "reverse_l3": "nhiều bác lỡ uống buổi trưa còn ngủ quên cả giờ làm luôn đấy ạ,",
+            "confession_cmt": "Cô mất ngủ 5 năm nay, đêm nằm lướt điện thoại nửa tỉnh nửa mơ đến sáng cháu ơi.",
+            "confession_l2": "Cô pha ngay một gói trà tâm sen ấm trước khi ngủ cho cháu nhá,",
+            "confession_l3": "không êm giấc sáng dậy khoẻ khoắn cháu đến chịu phạt thẳng mặt luôn,",
+            "skeptic_cmt": "Mất ngủ 10 năm uống đủ loại lá vẫn thức trắng, ngủ ngon được chú cho mày 1 tỷ!",
+            "skeptic_l2": "Không cần cho em một tỷ đâu chú ơi chỉ cần lấy đúng một hộp này,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc đánh giá năm sao là biết em nói thật nhá,",
             "mistake_l1": "Cô bác khó ngủ đừng cố lướt điện thoại cho mỏi mắt rồi ngủ gật,",
             "mistake_l2": "ánh sáng xanh làm thần kinh căng cứng khiến đêm giật mình liên tục,",
             "mistake_l3": "muốn ngủ sâu tự nhiên phải làm dịu thần kinh từ bên trong trước,",
@@ -561,18 +605,18 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         return {
             "category": "digestion_colon",
             "prod_spoken": brand,
-            "challenge_l1": "Em đố bác nào bụng yếu, cứ ăn đồ lạ hay uống cốc bia lạnh",
-            "challenge_l2": "là ôm bụng chạy vội mà chăm đều liệu trình này không êm đấy,",
-            "challenge_l3": "bụng dạ nhẹ tênh, đi ăn cỗ tiệc tùng thoải mái hơn hẳn luôn,",
-            "reverse_cmt": "Uống chưa hết 1 hộp mà bụng êm ru nhẹ nhõm, sao không làm hộp to luôn em? 😊",
-            "reverse_l2": "Dạ hãng đóng hộp chuẩn vậy để bảo quản hoạt chất tốt nhất anh ơi,",
-            "reverse_l3": "chứ ai đại tràng nhạy cảm lâu năm đều ám ảnh cảnh ăn gì cũng sợ,",
-            "confession_cmt": "Anh cứ ăn sáng phở bò hay đồ dầu mỡ là bụng sôi ùng ục khổ quá em.",
-            "confession_l2": "Dạ nỗi khổ khó nói này làm nhiều anh chị mất tự tin khi đi làm,",
-            "confession_l3": "nguyên nhân là niêm mạc đại tràng và hệ vi sinh đang suy yếu,",
-            "skeptic_cmt": "Chị kiêng khem 6 năm mà bụng vẫn chướng hơi lắt nhắt, hộp này ổn không em?",
-            "skeptic_l2": "Dạ chị kiểm chứng ngay hộp đầu tiên cùng chế độ ăn ấm sạch nhé,",
-            "skeptic_l3": "đường ruột được bù đúng dưỡng chất thì bụng mới hết sôi chướng tức,",
+            "challenge_l1": "Em đố bác nào bụng yếu ăn đồ lạ đồ lạnh là ôm bụng chạy vội",
+            "challenge_l2": "mà uống bốn viên này mỗi ngày vẫn nát đấy cứ vả thẳng mặt em,",
+            "challenge_l3": "phân thành khuôn đẹp ngay dứt cảnh đánh rắm bùm bụp cực nhạy luôn,",
+            "reverse_cmt": "Phân anh nát bét chưa hết 1 hộp giờ đẹp như gạch đỏ xây nhà, sao ko bán hộp to em?",
+            "reverse_l2": "Dạ chưa cần hộp thứ hai đã thành khuôn rồi mua hộp to làm gì anh,",
+            "reverse_l3": "bác nào phân sống phân nát ăn đồ lạ ôm bụng chạy nhà vệ sinh liền,",
+            "confession_cmt": "Anh ăn sáng phở bò hay bia lạnh là bụng sôi đánh rắm bùm bụp khổ tâm quá em.",
+            "confession_l2": "Dùng ngay và luôn cho em anh nhá không êm đến vả thẳng mặt em,",
+            "confession_l3": "đại tràng yếu nhu động ruột kém trơn tru để lâu người gầy rộc đi,",
+            "skeptic_cmt": "Kiêng khem 10 năm bụng vẫn nát bét, êm được đại tràng anh cho mày 1 tỷ!",
+            "skeptic_l2": "Không cần cho em một tỷ đâu anh ơi chỉ cần mua đúng một hộp này,",
+            "skeptic_l3": "nhấn vào giỏ hàng đọc đánh giá năm sao là biết em nói thật nhá,",
             "mistake_l1": "Bác nào hay đau quặn đi ngoài đừng tự ý mua viên cầm tạm bợ,",
             "mistake_l2": "cầm ép tức thời làm hụt lợi khuẩn khiến tuần sau lại bị nặng hơn,",
             "mistake_l3": "cần nhất là làm dịu niêm mạc và cân bằng đường ruột từ gốc,",
@@ -596,18 +640,18 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         return {
             "category": "nasal_respiratory",
             "prod_spoken": brand,
-            "challenge_l1": "Em đố các mẹ có bé hay khụt khịt ngạt mũi khi nằm điều hoà",
-            "challenge_l2": "mà thoa nhẹ lớp thảo mộc dịu êm này buổi tối không thoáng đấy,",
-            "challenge_l3": "mũi êm thoáng dễ chịu nên cả nhà ngủ ngon giấc tới sáng luôn,",
-            "reverse_cmt": "Dùng lọ này trộm vía con ngủ thẳng tới sáng, mẹ nhàn tênh chẳng thức canh nữa 😊",
-            "reverse_l2": "Dạ nghe chị báo tin mà em mừng lây, mũi thoáng là bé ngủ ngoan,",
-            "reverse_l3": "chứ mỗi đợt giao mùa bật điều hoà nhìn mũi khô rát thương lắm,",
-            "confession_cmt": "Trở trời là mũi anh nghẹt cứng, đêm toàn thở bằng miệng khô rát họng quá em.",
-            "confession_l2": "Dạ nghẹt mũi về đêm làm đứt giấc ngủ khiến sáng dậy mệt rã rời,",
-            "confession_l3": "nhất là nằm phòng máy lạnh khô hanh niêm mạc mũi càng dễ kích ứng,",
-            "skeptic_cmt": "Nhà chị đổi 4 loại xịt mũi rồi đêm vẫn khô nghẹt, lọ này dịu thật không?",
-            "skeptic_l2": "Dạ khác hẳn kiểu xịt mạnh gây buốt, dòng này dưỡng ẩm mềm mại,",
-            "skeptic_l3": "nên thoa buổi tối cực kỳ êm ái, không hề cay xót chút nào,",
+            "challenge_l1": "Em đố bác nào buổi đêm còn nghe tiếng bé sụt sịt há mồm thở",
+            "challenge_l2": "khi bôi kem này quanh mũi con đấy còn bị đến vả thẳng mặt em,",
+            "challenge_l3": "riêng dòng thảo mộc này em nói thật tự tin với các mẹ vậy luôn,",
+            "reverse_cmt": "Bôi kem này con ngủ một mạch tới sáng quên dậy ăn đêm luôn, nhạy thế hả em? 😊",
+            "reverse_l2": "Dạ mũi thông thoáng mát dịu nên bạn nhỏ ngủ sâu ngon giấc đó chị,",
+            "reverse_l3": "chứ các mẹ đừng lấy khăn giấy thô ráp vắt mũi làm xước đỏ xót con,",
+            "confession_cmt": "Giao mùa nằm điều hoà là con chị khụt khịt chảy nước mũi quấy khóc suốt đêm em ơi.",
+            "confession_l2": "Chị lăn ngay con kem dưỡng mũi thảo dược này lên vành mũi bé nhá,",
+            "confession_l3": "còn chảy dịch sụt sịt em đến tận nhà chăm con hộ chị hàng ngày luôn,",
+            "skeptic_cmt": "Đổi 5 loại xịt mũi con vẫn tịt mũi há mồm thở, êm được chị cho mày 1 tỷ!",
+            "skeptic_l2": "Không cần cho em một tỷ đâu chị ơi chỉ cần đúng một tuýp kem này,",
+            "skeptic_l3": "lăn êm mát dịu niêm mạc chứ không cay xốc làm các bạn nhỏ sợ đâu,",
             "mistake_l1": "Đừng bác nào lúc sổ mũi ngạt mũi lại lấy giấy khô quệt liên tục,",
             "mistake_l2": "chà xát nhiều làm cánh mũi đỏ ửng đau rát mà trong vẫn bít tắc,",
             "mistake_l3": "vệ sinh nhẹ xong cần làm mềm và thoáng mũi bằng tinh dầu ấm,",
@@ -631,18 +675,18 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         return {
             "category": "oral_dental",
             "prod_spoken": brand,
-            "challenge_l1": "Em đố anh nào hay uống trà đặc cà phê làm răng xỉn màu ố vàng",
-            "challenge_l2": "mà chải đều dòng thảo mộc này hai tuần không mê hơi thở thơm đấy,",
-            "challenge_l3": "khoang miệng sạch bong nhẹ bẫng, đứng gần nói chuyện tự tin hẳn luôn,",
-            "reverse_cmt": "Đánh chưa hết 1 hộp ai cũng tưởng mới làm răng sứ, dùng tiếp hàng ngày được ko em? 😊",
-            "reverse_l2": "Dạ đây là kem thảo mộc tự nhiên nên chị cứ chải đều sáng tối nhé,",
-            "reverse_l3": "vì hàng ngày mình ăn đồ đậm màu hay uống cà phê rất dễ bám cặn,",
-            "confession_cmt": "Anh hút thuốc cà phê gần 10 năm, răng ố vàng lại có mùi nên ngại cười lắm em.",
-            "confession_l2": "Dạ rất nhiều anh làm văn phòng kinh doanh gặp đúng nỗi khổ này,",
-            "confession_l3": "mảng bám trà thuốc tích tụ lâu ngày kem thường khó mà làm sạch kỹ,",
-            "skeptic_cmt": "Đổi bao nhiêu tuýp ngoài siêu thị sáng dậy miệng vẫn hôi, hộp này sạch thật không em?",
-            "skeptic_l2": "Dạ anh chải thử ngay tối nay sáng mai dậy thấy khoang miệng khác liền,",
-            "skeptic_l3": "bọt mịn len sâu từng kẽ răng làm sạch cặn bám mà không ê buốt,",
+            "challenge_l1": "Em đố bác nào răng vàng sâu ăn ê buốt tận đỉnh đầu mồm thối",
+            "challenge_l2": "mà đánh tuýp này không bay bay đấy cứ đến vả thẳng mặt em luôn,",
+            "challenge_l3": "chỉ cần răng chưa rời khỏi lợi thôi chải đều là thơm phức ngay,",
+            "reverse_cmt": "Răng chị vàng khè đánh chưa hết 1 hộp ai cũng tưởng bọc răng sứ, ngưng hay dùng tiếp em?",
+            "reverse_l2": "Chị cứ dùng tiếp dùng ngay và luôn cho em dòng kem chuyên biệt này,",
+            "reverse_l3": "bác nào chảy siro chân răng ê buốt đêm nhức không ngủ nổi lưu ý nhá,",
+            "confession_cmt": "Anh hút thuốc 10 năm răng vàng mòn nhiều, mấy năm vợ ko cho hôn kiểu lốc xoáy khổ lắm em.",
+            "confession_l2": "Dùng ngay và luôn cho em anh nhá không cải thiện đến vả thẳng mặt em,",
+            "confession_l3": "riêng mảng bám ố vàng lâu năm với hôi miệng cực kỳ sợ tuýp kem này,",
+            "skeptic_cmt": "Răng ố vàng hút thuốc 15 năm làm sáng thơm được anh cho mày 1 tỷ luôn!",
+            "skeptic_l2": "Không cần cho em một tỷ đâu anh ơi chỉ cần chải đúng một tuýp này,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc hàng ngàn đánh giá năm sao biết em nói thật,",
             "mistake_l1": "Nhiều bác thấy răng ố vàng lại lấy chanh muối chà mạnh mòn men răng,",
             "mistake_l2": "răng chưa kịp sáng đã ê buốt chân răng mỗi khi uống ngụm nước đá,",
             "mistake_l3": "muốn răng sáng sạch bền thì phải làm sạch mảng bám êm dịu chuẩn cách,",
@@ -666,18 +710,18 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         return {
             "category": "hormone_melasma",
             "prod_spoken": brand,
-            "challenge_l1": "Em đố chị nào ngoài ba mươi da bắt đầu sạm khô hay cáu gắt",
-            "challenge_l2": "mà chăm dưỡng từ trong bằng liệu trình này không thấy người dịu lại đấy,",
-            "challenge_l3": "phụ nữ khoẻ đẹp từ gốc nội tiết nhìn thần sắc tươi tắn khác hẳn,",
-            "reverse_cmt": "Mới hết hộp đầu mà ngủ ngon da hồng hào, mấy chị cùng phòng cứ hỏi đi spa nào 😊",
-            "reverse_l2": "Dạ bên trong đủ dưỡng chất thì sắc diện tự khắc rạng rỡ đó chị,",
-            "reverse_l3": "chứ phụ nữ sau sinh ngoài ba mươi rất hay quên chăm sóc bản thân,",
-            "confession_cmt": "Sau sinh bé thứ hai da chị sạm nám hai gò má, đêm lại hay bốc hoả tủi thân lắm.",
-            "confession_l2": "Dạ em rất thấu hiểu, chị em nào qua tuổi ba mươi cũng dễ chạnh lòng,",
-            "confession_l3": "nội tiết suy giảm không chỉ làm da khô sạm mà người cũng bức bối,",
-            "skeptic_cmt": "Chị thoa đủ kem đắt tiền mà vết sạm má vẫn còn, uống dòng này ổn không em?",
-            "skeptic_l2": "Dạ thoa ngoài mà gốc bên trong thiếu hụt thì da vẫn sạm lại nhanh,",
-            "skeptic_l3": "phải kết hợp bồi bổ từ bên trong thì nền da mới khoẻ đều màu,",
+            "challenge_l1": "Mỗi ngày một ly trà này mà nám sạm không mờ đi thì tính sao,",
+            "challenge_l2": "em nói thật em đến tận nơi cho các chị vả thẳng mặt thoải mái,",
+            "challenge_l3": "uống đều mỗi ngày nó không bay bay nám sạm mới là chuyện lạ đấy,",
+            "reverse_cmt": "Mới hết hộp đầu da mướt hồng hào quá, chồng cứ ngỡ chị lén đi thẩm mỹ em ạ 😂",
+            "reverse_l2": "Dạ đẹp cả bên trong lẫn bên ngoài luôn nên chị cứ uống tiếp nhá,",
+            "reverse_l3": "chị nào dâu ra không đều tháng có tháng không tính tình nóng nảy,",
+            "confession_cmt": "Sau sinh da chị nám sạm khắp mặt, dâu ra thất thường lại khô hạn khổ tâm lắm em.",
+            "confession_l2": "Dùng ngay và luôn cho em chị nhá không êm đến vả thẳng mặt em,",
+            "confession_l3": "nội tiết suy giảm để lâu gò má càng sạm xỉn nhìn già đi chục tuổi,",
+            "skeptic_cmt": "Nám sạm chân sâu 10 năm tốn bao tiền rồi, mờ được chị cho mày 1 tỷ luôn!",
+            "skeptic_l2": "Không cần cho em một tỷ đâu chị ơi chỉ cần lấy hai hộp uống thử,",
+            "skeptic_l3": "nhấn giỏ hàng đọc hàng ngàn đánh giá năm sao biết em nói thật,",
             "mistake_l1": "Chị em thấy da sạm khô đừng vội tìm kem lột tẩy cấp tốc bên ngoài,",
             "mistake_l2": "bào mỏng chỉ làm gò má yếu đi, ra nắng chút là sạm đậm hơn trước,",
             "mistake_l3": "gốc rễ sắc xuân phụ nữ nằm ở việc nuôi dưỡng khí huyết nội tiết,",
@@ -703,33 +747,33 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
             "category": "scalp_derma_scar",
             "prod_spoken": brand,
             "challenge_l1": (
-                "Em đố chị nào có vết sẹo thâm sẹo lồi ngại không dám mặc váy ngắn"
+                "Em đố chị nào sẹo lồi sẹo thâm lâu năm không dám mặc váy ngắn"
                 if is_scar
-                else "Em đố bác nào đội mũ bảo hiểm bí bách làm da ngứa ngáy bong tróc"
+                else "Em đố bác nào da khô nấm ngứa gãi xoành xoạch rụng vảy trắng"
             ),
-            "challenge_l2": "mà kiên trì thoa lớp gel thảo dược mỏng nhẹ này không ưng ý đấy,",
-            "challenge_l3": "thấm nhanh khô ráo êm ru, chăm đều bề mặt da mịn sáng rõ rệt,",
+            "challenge_l2": "mà bôi tuýp này không bay bay đấy cứ đến vả thẳng mặt em luôn,",
+            "challenge_l3": "bôi đều vài tuần nhìn thấy da mềm mịn khác biệt bằng mắt thường,",
             "reverse_cmt": (
-                "Thoa tuýp này mấy tuần vết sẹo chân mờ mịn hẳn, hè tự tin diện váy rồi em 😊"
+                "Bôi chưa hết 1 tuýp sẹo mờ tịt luôn, sao shop ko bán tuýp to đùng lên em? 😊"
                 if is_scar
-                else "Thoa tuýp này êm thật em ạ, hết cảnh ngồi họp phải lén gãi vì ngứa rát rồi 😂"
+                else "Bôi tuýp này êm ru dứt cảnh ngồi họp gãi xoành xoạch rồi, nhạy thế hả em? 😂"
             ),
-            "reverse_l2": "Dạ kiên trì thoa mỏng nhẹ mỗi ngày là bề mặt da phục hồi đẹp lắm,",
-            "reverse_l3": "chứ để vết thâm sần hay ngứa rát kéo dài vừa xấu vừa bứt rứt,",
+            "reverse_l2": "Dạ chưa hết một tuýp da đã mịn rồi thì mua tuýp to làm gì chị,",
+            "reverse_l3": "chứ để vết thâm sần hay ngứa rát kéo dài vừa xấu vừa khổ tâm,",
             "confession_cmt": (
-                "Chị bị sẹo bỏng bô ở chân mấy năm thâm sậm, toàn phải mặc quần dài che kín."
+                "Chị bị sẹo lồi ở chân mấy năm thâm sậm, chồng chê không dám mặc váy ngắn em ơi."
                 if is_scar
-                else "Anh đội mũ bảo hiểm suốt ngày da đầu đóng vảy ngứa rụng trắng vai ngại quá."
+                else "Anh đội mũ bảo hiểm da đầu đóng vảy ngứa gãi rớm siro rụng trắng vai khổ lắm."
             ),
-            "confession_l2": "Dạ ai gặp tình trạng trên da thế này cũng cực kỳ tự ti ngại ngùng,",
-            "confession_l3": "nhất là trời nóng đổ mồ hôi nhiều thì vùng da tổn thương càng bí,",
+            "confession_l2": "Bôi ngay và luôn cho em anh chị nhá không êm đến vả thẳng mặt em,",
+            "confession_l3": "nhất là trời nóng mồ hôi hay hanh khô vùng da tổn thương càng rát,",
             "skeptic_cmt": (
-                "Vết sẹo lâu năm cứng đầu mà làm mềm mờ được chị thưởng lớn cho shop luôn!"
+                "Nếu mà làm mờ được vết sẹo 20 năm này chị cho mày 1 tỷ luôn!"
                 if is_scar
-                else "Anh đổi đủ dầu gội kem bôi rồi ngưng vài hôm lại ngứa, tuýp này êm không em?"
+                else "Da nứt nẻ bong vảy 10 năm làm êm mịn được chị cho mày 1 tỷ!"
             ),
-            "skeptic_l2": "Dạ không cần thưởng lớn đâu ạ, chỉ cần thoa đúng hướng dẫn một tuýp,",
-            "skeptic_l3": "anh chị mở giỏ đọc hàng loạt đánh giá kèm ảnh thật khách khen nhé,",
+            "skeptic_l2": "Không cần cho em một tỷ đâu chị ơi chỉ cần mua đúng một tuýp này,",
+            "skeptic_l3": "nhấn giỏ hàng kéo đọc đánh giá năm sao là biết em nói thật nhá,",
             "mistake_l1": "Bác nào vùng da đang ngứa sần hay lên mô sẹo đừng lấy tay cào gãi,",
             "mistake_l2": "cào xước làm da tổn thương sâu khiến vết thâm sần càng lan rộng hơn,",
             "mistake_l3": "vệ sinh sạch khô rồi thoa lớp dưỡng phục hồi chuyên biệt ngay lên đó,",
@@ -753,18 +797,18 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
         return {
             "category": "joint_bone",
             "prod_spoken": brand,
-            "challenge_l1": "Em đố cô bác nào cứ trái gió trở trời lại mỏi gối tê bì tay chân",
-            "challenge_l2": "mà bồi bổ đều dòng dưỡng khớp này không thấy bước đi nhẹ nhàng đấy,",
-            "challenge_l3": "chăm sụn khớp đúng cách từ trong vận động linh hoạt êm ái hơn hẳn,",
-            "reverse_cmt": "Mẹ chị uống hợp quá, sáng nào bà cũng dậy đi bộ công viên khoẻ hơn thanh niên 😊",
-            "reverse_l2": "Dạ nhìn ông bà đi lại dẻo dai phấn chấn là mừng nhất đó chị ơi,",
-            "reverse_l3": "chứ qua tuổi bốn mươi dịch khớp khô dần nên leo cầu thang rất ngại,",
-            "confession_cmt": "Bố anh ngoài 60 trở trời lạnh là hai đầu gối kêu lục cục nhức mỏi cả đêm.",
-            "confession_l2": "Dạ lớn tuổi sụn khớp hao mòn tự nhiên nên gặp mưa lạnh là thấm ngay,",
-            "confession_l3": "đứng lên ngồi xuống khó khăn làm các cụ ngại đi lại, ngủ chẳng yên,",
-            "skeptic_cmt": "Cô ngồi văn phòng mỏi cứng vai gáy tê tay mấy năm, uống loại này đỡ khô khớp ko?",
-            "skeptic_l2": "Dạ cô kết hợp vận động nhẹ và bổ sung đều dưỡng chất nuôi sụn khớp,",
-            "skeptic_l3": "ổ khớp được bôi trơn từ trong sẽ đỡ hẳn cảnh khô cứng mỏi nhức,",
+            "challenge_l1": "Em đố cô bác nào trở trời đau lưng mỏi gối tê bì tay chân",
+            "challenge_l2": "mà uống đều dòng này không êm đấy cứ đến vả thẳng mặt em nhá,",
+            "challenge_l3": "uống đều mỗi ngày cái ê ẩm lục cục không bay bay mới chuyện lạ,",
+            "reverse_cmt": "Bố chị đau gối mấy năm mới uống nửa hộp sáng nay đòi vác cuốc ra vườn có sao ko em?",
+            "reverse_l2": "Không sao đâu chị ơi gân cốt êm nhẹ người nên bác muốn vận động,",
+            "reverse_l3": "chứ cô bác qua tuổi bốn mươi đầu gối kêu lục cục leo thang khổ lắm,",
+            "confession_cmt": "Bố anh ngoài 60 trở trời lạnh là hai đầu gối kêu lục cục nhức buốt trắng đêm.",
+            "confession_l2": "Bác dùng ngay và luôn cho em dòng thảo dược dưỡng khớp này nhá,",
+            "confession_l3": "không êm dịu nhẹ bước chân anh ở đâu em đến chịu phạt thẳng mặt,",
+            "skeptic_cmt": "Đau mỏi vai gáy tê tay 10 năm rồi, uống êm được cô cho mày 1 tỷ!",
+            "skeptic_l2": "Không cần cho cháu một tỷ đâu cô ơi chỉ cần lấy đúng một hộp này,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc hàng ngàn đánh giá năm sao biết cháu nói thật,",
             "mistake_l1": "Cô bác đau mỏi gối vai gáy đừng chỉ dán cao nóng cho tê qua ngày,",
             "mistake_l2": "nóng ngoài da chỉ đánh lừa cảm giác chứ sụn khớp bên trong vẫn khô,",
             "mistake_l3": "muốn đi lại bền bỉ phải bù dưỡng chất bôi trơn ổ khớp từ gốc,",
@@ -786,18 +830,18 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
     return {
         "category": "general_wellness",
         "prod_spoken": short_name,
-        "challenge_l1": "Em đố bác nào làm việc căng thẳng hay hụt hơi uể oải buổi chiều",
-        "challenge_l2": f"mà bồi bổ đều {short_name} này hàng ngày không thấy khoẻ khoắn đấy,",
-        "challenge_l3": "chăm nền tảng thể lực từ sớm tinh thần minh mẫn dẻo dai khác hẳn,",
-        "reverse_cmt": "Biếu bố mẹ hộp này mà giờ hai cụ đi tập thể dục đều hơn cả thanh niên em ạ 😊",
-        "reverse_l2": "Dạ cơ thể bù đủ vi chất thiết yếu nên ăn ngon ngủ sâu đó anh,",
-        "reverse_l3": "chứ nhịp sống bận rộn nhiều bác ăn vội thiếu chất mà không hay biết,",
-        "confession_cmt": "Dạo này anh làm việc đầu óc quay cuồng, mới đầu chiều đã ngáp mệt rã rời em ơi.",
-        "confession_l2": "Dạ ngoài ba mươi sức bền giảm xuống mà áp lực công việc lại tăng,",
-        "confession_l3": "cứ uống cà phê gồng sức qua ngày thì cơ thể càng suy nhược nhanh,",
-        "skeptic_cmt": "Chị ngại mấy loại bổ sung mùi nồng khó uống lắm, dòng này dễ dùng không em?",
-        "skeptic_l2": "Dạ dòng này bào chế hiện đại nên rất dễ dùng không hề hắc nồng,",
-        "skeptic_l3": "chị mở giỏ hàng xem hàng trăm đánh giá năm sao khách dùng đều nhé,",
+        "challenge_l1": "Em đố bác nào người mệt rã rời hay bốc mùi uể oải cả ngày",
+        "challenge_l2": f"mà dùng đều {short_name} này không êm đấy cứ đến vả thẳng mặt em,",
+        "challenge_l3": "em nói thật sự dùng đều nó không bay bay mệt mỏi mới chuyện lạ,",
+        "reverse_cmt": "Dùng chưa hết 1 hộp mà người khoẻ re thơm tho quá, sao ko làm hộp to em? 😊",
+        "reverse_l2": "Dạ chưa hết hộp đầu đã ngon lành rồi mua hộp to làm gì bác ơi,",
+        "reverse_l3": "chứ để cơ thể mệt mỏi khó chịu kéo dài sinh hoạt mất tự tin lắm,",
+        "confession_cmt": "Dạo này anh đi làm người cứ bứt rứt mệt nhoài mất tự tin giao tiếp quá em ơi.",
+        "confession_l2": "Dùng ngay và luôn cho em anh nhá không ưng đến vả thẳng mặt em,",
+        "confession_l3": "cứ để tình trạng kéo dài ngày qua ngày vừa khổ tâm vừa xuống sức,",
+        "skeptic_cmt": "Đổi đủ loại rồi vẫn thế, dùng hộp này mà êm được anh cho mày 1 tỷ!",
+        "skeptic_l2": "Không cần cho em một tỷ đâu anh ơi chỉ cần lấy đúng một hộp này,",
+        "skeptic_l3": "kéo vào giỏ hàng đọc hàng trăm đánh giá năm sao biết em nói thật,",
         "mistake_l1": "Đừng bác nào đợi cơ thể kiệt sức mệt nhoài mới cuống cuồng đi tẩm bổ,",
         "mistake_l2": "lúc đề kháng sụt giảm thì ăn uống thường rất lâu mới lại sức bền,",
         "mistake_l3": "người thông thái luôn chủ động bồi dưỡng nhẹ nhàng đều đặn từ sớm,",
@@ -1011,7 +1055,7 @@ def _generate_ai_health_scripts_via_cliproxy(
         f"   - `scene4` (BÁN HÀNG & CHỐT ĐƠN): Cách dùng ngắn gọn + nhắc phản hồi 5 sao thực tế + neo giá ({anchor_price} nay kênh trợ giá {promo_price}) + mời bấm giỏ hàng góc trái màn hình.\n"
         "2. NGÂN SÁCH ÂM TIẾT NGHIÊM NGẶT: Mỗi cảnh (`scene1`..`scene4`) gồm ĐÚNG 3 dòng, tổng cộng **39–47 âm tiết phát âm tiếng Việt/cảnh** (tuyệt đối không dưới 35 và không vượt 52 âm tiết). Viết số thành chữ tiếng Việt tự nhiên khi cần đọc chuẩn.\n"
         "3. NỐI MẠCH XUYÊN SUỐT: Cuối `scene1`, `scene2`, `scene3` kết bằng dấu phẩy `,` (câu mở tiếp diễn); chỉ dòng cuối `scene4` kết bằng dấu chấm `.`.\n"
-        "4. TUÂN THỦ POLICY SỨC KHOẺ & VĂN MINH: CẤM từ thô tục ('làm con chó', 'vả vào mặt', 'ăn cứt'), CẤM 'chữa khỏi/đặc trị/dứt điểm/100%/thuốc chữa bệnh/TikTok/Shopee'."
+        "4. BẮT BUỘC DÙNG GIỌNG VĂN & HOOK NẶNG THỰC CHIẾN NHƯ MẪU (`em đố bác nào... còn bị đến đây vả thẳng mặt em thoải mái nhá`, `mỗi ngày một ly không bay bay mới là chuyện lạ đấy`, `đẹp như gạch đỏ xây nhà sao không bán hộp to`, `vợ không cho hôn kiểu lốc xoáy`, `chảy siro chân răng`, `chị cho mày một tỷ`, `dứt tình trạng này bùm bụp`). CẤM từ cấm nền tảng: 'chữa khỏi/đặc trị/trị dứt điểm/100%/thuốc chữa bệnh/TikTok/Shopee/làm con chó/cứt'."
     )
 
     user_prompt = (
@@ -1128,26 +1172,28 @@ def build_health_ref_image_prompt(
     prod_type_en: str,
     is_female: bool = False,
 ) -> str:
+    safe_outfit_en, safe_setting_en = sanitize_civilian_outfit_and_setting(outfit_en, setting_en)
     role_en = (
-        "Vietnamese female pharmacist and health wellness consultant"
+        "Vietnamese female herbal wellness advisor"
         if is_female
-        else "middle-aged Vietnamese male health consultant"
+        else "middle-aged Vietnamese male wellness advisor"
     )
     pron_sub = "She" if is_female else "He"
     pron_pos = "her" if is_female else "his"
     skin_adj = "natural feminine skin texture" if is_female else "natural masculine skin texture"
     return (
-        "Hyper-photorealistic vertical 9:16 medium close-up health consultation portrait (framed from top of head with natural headroom "
-        "down to waist seated behind a consultation desk, front-facing eye-level camera at 1.15 meters distance): "
+        "Hyper-photorealistic vertical 9:16 medium close-up everyday home wellness portrait (framed from top of head with natural headroom "
+        "down to waist seated behind a wooden tea table, front-facing eye-level camera at 1.15 meters distance): "
         f"the exact same {role_en} from the character reference ({appearance_en}, "
         f"preserving 100% of {pron_pos} identical facial features, hairline, warm approachable eyes, and {skin_adj} with visible pores), "
-        f"{outfit_en}, {setting_en}. "
+        f"{safe_outfit_en} (strictly everyday civilian attire — NO doctor coat, NO white lab coat, NO pharmacist blouse, NO medical scrubs, NO stethoscope), {safe_setting_en}. "
         f"{pron_sub} looks directly into the camera lens with a warm, calm, trustworthy reassuring smile, holding the exact {prod_type_en} "
-        f"from the product reference image naturally in {pron_pos} right hand at lower-chest level above the consultation desk while {pron_pos} left hand "
+        f"from the product reference image naturally in {pron_pos} right hand at lower-chest level above the wooden table while {pron_pos} left hand "
         "rests/gestures gently in a calm advisor posture. "
-        f"Keep the product 100% identical to the product reference image at realistic true-to-life hand-held scale relative to {pron_pos} hand "
-        "(NOT oversized, preserve exact bottle/box/tube/jar shape, cap, label colors, and typography; do not redesign or alter the product in any way). "
-        "Shot on Sony A7R V 50mm f/1.4 GM lens at f/2.8, soft clean natural indoor consultation lighting, 2K (1536x2752) resolution, zero AI plastic skin."
+        "Keep the product 100% identical to the product reference image at realistic true-to-life hand-held scale relative to "
+        f"{pron_pos} hand (NOT oversized, preserve exact bottle/box/tube/jar shape, cap, label colors, and typography; do not redesign or alter the product in any way). "
+        "Keep the wooden table surface clean and uncluttered — strictly NO tripods, NO cameras, NO microphones, NO miniature carts, and NO floating UI boxes. "
+        "Shot on Sony A7R V 50mm f/1.4 GM lens at f/2.8, soft clean natural indoor lighting, 2K (1536x2752) resolution, zero AI plastic skin."
     )
 
 
@@ -1160,37 +1206,36 @@ def build_health_continuous_video_prompt(
     archetype_id: str = "pain_confession_cmt",
     is_female: bool = False,
 ) -> str:
-    actor_en = "female pharmacist consultant" if is_female else "male health consultant"
+    actor_en = "female wellness advisor" if is_female else "male wellness advisor"
     sub_p = "she" if is_female else "he"
     pos_p = "her" if is_female else "his"
 
     if scene_num == 1:
         if enable_comment_hook and archetype_id == "reverse_complaint_cmt":
             action_en = (
-                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} glances "
-                f"toward the front-left comment overlay with an amused, warm, charming smile as {sub_p} reads a happy customer's playful comment aloud "
-                f"while holding the exact {prod_type_en} steady at lower-chest level. At [4.9s], {sub_p} looks straight into the camera lens with a "
-                f"friendly reassuring nod and explains warmly with natural left-hand gestures until [10.0s], ending smoothly in the neutral upright "
-                f"presenting posture looking directly at the camera."
+                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} looks "
+                f"slightly downward-left with an amused, warm, charming smile while holding the exact {prod_type_en} steady at lower-chest level. "
+                f"At [4.9s], {sub_p} looks straight into the camera lens with a friendly reassuring nod and explains warmly with natural left-hand "
+                f"gestures until [10.0s], ending smoothly in the neutral upright presenting posture looking directly at the camera."
             )
         elif enable_comment_hook and archetype_id == "skeptic_deal_cmt":
             action_en = (
-                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} reads "
-                f"the skeptical customer's comment attentively with a calm, confident half-smile while holding the exact {prod_type_en} steady in {pos_p} "
+                f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} looks "
+                f"slightly downward-left with a calm, confident half-smile while holding the exact {prod_type_en} steady in {pos_p} "
                 f"right hand. At [4.9s], {sub_p} looks straight into the camera lens with composed authority and gestures reassuringly with {pos_p} left palm "
-                f"to make a trustworthy promise until [10.0s], settling smoothly back into the neutral presenting posture."
+                f"until [10.0s], settling smoothly back into the neutral presenting posture."
             )
         elif enable_comment_hook:
             action_en = (
                 f"Starting directly from the neutral consultation pose in the reference image, from [0.0-4.9s] the {actor_en} looks "
-                f"attentively toward the front-left comment card with a deeply empathetic, thoughtful expression as {sub_p} reads the customer's question "
-                f"aloud while holding the exact {prod_type_en} steady at lower-chest level. At [4.9s], {sub_p} looks straight into the camera lens with "
-                f"a warm, reassuring nod and explains empathetically until [10.0s], ending smoothly in the neutral upright presenting posture."
+                f"slightly downward-left with a deeply empathetic, thoughtful expression while holding the exact {prod_type_en} steady at lower-chest level. "
+                f"At [4.9s], {sub_p} looks straight into the camera lens with a warm, reassuring nod and explains empathetically until [10.0s], "
+                f"ending smoothly in the neutral upright presenting posture."
             )
         elif archetype_id == "challenge_dare":
             action_en = (
                 f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with strong, "
-                f"high-conviction confidence and a warm engaging expression, raising {pos_p} left index finger slightly in a friendly confident challenge "
+                f"high-conviction confidence and a warm engaging expression, raising {pos_p} left index finger slightly in a friendly confident gesture "
                 f"while holding the exact {prod_type_en} steady at lower-chest level in {pos_p} right hand, then nodding reassuringly and returning "
                 f"smoothly to the neutral upright presenting posture at [10.0s]."
             )
@@ -1204,7 +1249,7 @@ def build_health_continuous_video_prompt(
         else:  # symptom_checklist or general direct hook
             action_en = (
                 f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with an attentive, "
-                f"empathetic pharmacist-advisor expression, calmly counting 1-2-3 key warning symptoms on {pos_p} left fingers while holding the exact "
+                f"empathetic advisor expression, calmly counting 1-2-3 key warning symptoms on {pos_p} left fingers while holding the exact "
                 f"{prod_type_en} steady at lower-chest level in {pos_p} right hand, settling smoothly into the neutral upright presenting posture at [10.0s]."
             )
     elif scene_num == 2:
@@ -1223,8 +1268,8 @@ def build_health_continuous_video_prompt(
     else:
         action_en = (
             f"Seamless continuation from the previous shot's neutral presenting posture: the {actor_en} smiles warmly at the camera, "
-            f"gesturing naturally with {pos_p} left hand to explain simple daily usage and positive customer reviews while holding the exact {prod_type_en} "
-            f"clearly in {pos_p} right hand, then pointing politely downward toward the bottom-left shopping cart corner before holding a warm reassuring smile at [10.0s]."
+            f"gesturing naturally with {pos_p} left hand to explain simple daily usage and positive customer feedback while holding the exact {prod_type_en} "
+            f"clearly in {pos_p} right hand, then pointing politely downward toward the lower-left foreground with {pos_p} index finger before holding a warm reassuring smile at [10.0s]."
         )
 
     voice_block = "\n".join(timed_lines)
@@ -1236,16 +1281,19 @@ def build_health_continuous_video_prompt(
 
     return (
         "A hyper-photorealistic 10-second vertical 9:16 continuous talking-head consultation video starting directly from the provided 2K reference image, "
-        f"one steady front-facing eye-level medium shot on tripod. Preserve 100% of the {actor_en}'s exact facial identity, natural skin pores, "
-        f"hairline, outfit, clean hands, the exact product in {pos_p} hand, the consultation desk, and the background shelves from the reference image — "
-        f"do not alter, smooth, or re-synthesize {pos_p} face, and do not redesign, resize, or alter the product's bottle/box/tube shape, cap, color, or label.\n\n"
+        f"one locked-off stationary front-facing eye-level medium shot (static camera frame; keep the wooden table surface completely identical to the reference image with zero added objects). "
+        f"Preserve 100% of the {actor_en}'s exact facial identity, natural skin pores, hairline, exact shirt color and casual outfit, clean hands, "
+        f"the exact product in {pos_p} hand, the wooden table, and the background shelves from the reference image — "
+        f"do not alter, smooth, or re-synthesize {pos_p} face or shirt color, and do not redesign, resize, or alter the product's bottle/box/tube shape, cap, color, or label.\n\n"
         f"ACTION: {action_en}\n\n"
         f"VOICE ({voice_prompt_en}) — Speak immediately at 0.0s in one smooth, persuasive, continuous Northern Vietnamese health consultation monologue "
         f"with natural Vietnamese lip-sync. Read each timed segment at an even, engaging pace — strictly read every word once with zero stuttering, "
         f"zero word repetition, and zero looping. {continuity_prosody}\n"
         f"{voice_block}\n\n"
-        "No background music, no on-screen text, no subtitles, no watermark.\n"
-        "Negative: AI plastic skin, waxy face, altered face, tattoos on hands, warped fingers, changed product, altered label, oversized bottle, "
+        "No background music, no on-screen text, no subtitles, no watermark, no floating UI bubbles, no objects added onto the desk.\n"
+        "Negative: doctor coat, white lab coat, pharmacist coat, medical scrubs, stethoscope, hospital badge, tripod on table, mini tripod, camera on desk, "
+        "microphone on desk, miniature shopping cart, toy cart, floating comment bubble, speech bubble, chat box, UI overlay card, text box, "
+        "AI plastic skin, waxy face, altered face, changed shirt color, tattoos on hands, warped fingers, changed product, altered label, oversized bottle, "
         "repeating voice, stuttering words, looping dialogue, second voice pass, long dead silence, background music"
     )
 
@@ -1324,19 +1372,13 @@ def generate_project_from_template(
     skip_thumbnail = bool(cfg.get("skip_thumbnail", True))
     postproc_cont = bool(cfg.get("postprocess_speech_continuity", True))
     max_pause_sec = float(cfg.get("max_internal_pause_sec", 0.35))
-    overlay_layout = str(cfg.get("overlay_layout") or "top_left_compact")
-    overlay_box_size = int(cfg.get("overlay_box_size") or 320)
+    overlay_layout = str(info_data.get("overlay_layout") or cfg.get("overlay_layout") or "health_center_showcase")
+    overlay_box_size = int(info_data.get("overlay_box_size") or cfg.get("overlay_box_size") or 720)
     cmt_style_cfg = str(info_data.get("comment_card_style") or cfg.get("comment_card_style") or "postfully_reply")
     cmt_lang = str(info_data.get("comment_header_lang") or cfg.get("comment_header_lang") or "vi")
     cmt_pos_x_cfg = str(info_data.get("comment_pos_x") or cfg.get("comment_pos_x") or "48")
     cmt_pos_y = int(info_data.get("comment_pos_y") or cfg.get("comment_pos_y") or 840)
     use_ai_llm = bool(info_data.get("use_ai_script", cfg.get("use_ai_script", True)))
-
-    disclaimer_txt = (
-        str(cfg.get("health_disclaimer_text") or "").strip()
-        if cfg.get("enable_health_disclaimer", True)
-        else ""
-    )
 
     chars_dict = (characters_data or {}).get("characters", {})
     voices_dict = (characters_data or {}).get("voices", {})
@@ -1569,6 +1611,7 @@ def generate_project_from_template(
                 "scenes": scenes_list,
             }
 
+            var_disclaimer = pick_health_disclaimer(cfg, info_data, seed_key=f"{pid}_{vkey}_{target_arch_id}")
             spec_obj = {
                 "character": ck,
                 "char_v": char_v,
@@ -1579,7 +1622,7 @@ def generate_project_from_template(
                 "max_internal_pause_sec": max_pause_sec,
                 "overlay_layout": overlay_layout,
                 "overlay_box_size": overlay_box_size,
-                "health_disclaimer_text": disclaimer_txt,
+                "health_disclaimer_text": var_disclaimer,
                 "comment_card": cmt_card_meta,
                 "scenes": spec_scenes,
                 "overlays": [os.path.join("product_images", f) for f in eff_slides],
