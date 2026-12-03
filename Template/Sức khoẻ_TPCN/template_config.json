@@ -34,6 +34,10 @@
       "label": "🎲 Đa dạng tự động (Xoay vòng đủ 6 kịch bản: Không CMT + Rep CMT Postfully)"
     },
     {
+      "id": "heavy_raw_pair",
+      "label": "💥 Cặp đôi Hook Nặng Thô Tự Tin (V1: Đố cược thẳng mặt + V2: Rep CMT đốp chát tự tin)"
+    },
+    {
       "id": "all_no_cmt",
       "label": "🎯 Chỉ Hook Trực Tiếp — Không CMT (Thách đố / Sai lầm / 3 Triệu chứng)"
     },

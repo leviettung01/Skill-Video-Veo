@@ -123,6 +123,14 @@ SCRIPT_MODE_PRESETS: dict[str, dict] = {
             "skeptic_deal_cmt",
         ],
     },
+    "heavy_raw_pair": {
+        "id": "heavy_raw_pair",
+        "label": "💥 Cặp Đôi Hook Nặng Thô Tự Tin (V1: Đố Cược Thẳng Mặt + V2: Rep CMT Đốp Chát Tự Tin)",
+        "rotation": [
+            "challenge_dare",
+            "pain_confession_cmt",
+        ],
+    },
     "all_no_cmt": {
         "id": "all_no_cmt",
         "label": "🎯 Chỉ Hook Trực Tiếp — Không Dùng CMT (Thách đố / Sai lầm / 3 Triệu chứng)",
@@ -569,7 +577,112 @@ def _build_domain_profile(title: str, desc: str, price_raw) -> dict:
     short_name = _extract_clean_spoken_product_name(title, "viên uống sức khoẻ")
     promo_price, anchor_price = _format_spoken_price_vn(price_raw)
 
-    # 1. GAN / THANH LỌC / GIẢI ĐỘC (VD: DrVitality Liver Health 1738158146037843775)
+    # 0A. TRÀO NGƯỢC & VIÊM LOÉT DẠ DÀY (VD: Hỗn Dịch Thảo Dược Anvitra 1735495653312989086)
+    if any(k in txt for k in ("trào ngược", "viêm loét", "anvitra", "ợ chua", "ợ hơi", "thực quản", "hỗn dịch dạ dày")):
+        brand = _extract_clean_spoken_product_name(title, "hỗn dịch dạ dày thảo dược")
+        return {
+            "category": "stomach_reflux",
+            "prod_spoken": brand,
+            "challenge_l1": "Bác nào trào ngược ợ chua nóng rát tận cổ mà uống gói này",
+            "challenge_l2": "không êm nhá anh chị cứ đến vả thẳng vào mặt em luôn đi,",
+            "challenge_l3": "em tự tin vậy luôn đấy uống vào dịu ngay vùng thượng vị nhá,",
+            "reverse_cmt": "Uống chưa hết 1 hộp dạ dày đã êm ru ngủ thẳng giấc, sao ko bán thùng to em?",
+            "reverse_l2": "Dạ chưa hết hộp đầu đã êm ru rồi mua thùng to làm gì anh,",
+            "reverse_l3": "chứ đêm nằm dịch chua trào lên cổ rát cháy họng khổ tâm lắm,",
+            "confession_cmt": "Anh trào ngược 5 năm tối nằm dịch chua trào rát cổ, uống gói này êm thật ko em?",
+            "confession_l2": "Uống ngay cho em không hiệu quả anh cứ đến vả thẳng vào mặt em,",
+            "confession_l3": "em tự tin vậy luôn chứ để viêm loét âm ỉ bụng xót không ngủ nổi,",
+            "skeptic_cmt": "Đau thượng vị ợ chua lâu năm rồi, dịu được anh thưởng mày 1 tỷ!",
+            "skeptic_l2": "Không cần một tỷ đâu anh ơi anh lấy đúng một hộp này dùng thử,",
+            "skeptic_l3": "không êm anh cứ đến vả thẳng vào mặt em tự tin vậy luôn nhá,",
+            "mistake_l1": "Bác nào ợ chua đau rát thượng vị đừng nhịn ăn sáng uống cà phê,",
+            "mistake_l2": "dư axit bào mòn niêm mạc làm cơn đau quặn thắt càng dữ dội hơn,",
+            "mistake_l3": "phải tráng phủ làm dịu niêm mạc dạ dày bằng hỗn dịch thảo dược ngay,",
+            "symptom_l1": "Ai đang gặp ba cảnh là ăn xong đầy hơi ợ chua nóng rát cổ,",
+            "symptom_l2": "đói cũng đau no cũng tức vùng thượng vị và đêm trào dịch khó ngủ,",
+            "symptom_l3": "đừng chủ quan để lâu hại dạ dày lắm phải chăm lại từ sớm nhá,",
+            "pain_bridge": "cứ để axit trào ngược đêm nào cũng nghẹn cổ đắng miệng rất hại sức,",
+            "solution_intro": f"mỗi ngày các bác cắt gói {brand} uống trực tiếp trước bữa ăn đi,",
+            "solution_mech": "dạng hỗn dịch sánh mịn tráng đều làm dịu êm vùng niêm mạc cực nhanh,",
+            "ing_l1": "trong đây quy tụ bạch truật bạch linh hoàng liên mộc hương với cam thảo,",
+            "ing_l2": "chiết xuất công nghệ hiện đại từ Đức giữ trọn tinh chất thảo dược quý,",
+            "ing_l3": "vị dịu dễ uống vô cùng không hề đắng gắt dùng lâu dài rất lành,",
+            "sale_l1": "hộp mười lăm gói nhỏ gọn xé ra uống liền đi làm mang theo tiện,",
+            "sale_l2": f"khách phản hồi tích cực khen nức nở nay trợ giá {promo_price},",
+            "sale_l3": "anh chị muốn êm dạ dày bấm ngay giỏ hàng góc trái săn sớm nhá.",
+        }
+
+    # 0B. SỎI THẬN / SỎI MẬT / KIM TIỀN THẢO (VD: 1730676203739122611)
+    if any(k in txt for k in ("sỏi thận", "sỏi mật", "sỏi túi mật", "kim tiền thảo", "bài thạch", "tiểu buốt", "tiểu rắt")):
+        brand = _extract_clean_spoken_product_name(title, "viên kim tiền thảo râu mèo")
+        return {
+            "category": "kidney_stone",
+            "prod_spoken": brand,
+            "challenge_l1": "Bác nào tiểu buốt tiểu rắt đau tức thắt lưng do cặn sỏi hành",
+            "challenge_l2": "dùng hộp này không nhẹ người anh chị cứ đến vả thẳng vào mặt em,",
+            "challenge_l3": "em tự tin vậy luôn đấy thảo dược bài thạch uống vào thông thoáng liền,",
+            "reverse_cmt": "Mới uống hết 1 lọ đi tiểu thông thoáng lưng nhẹ tênh rồi, nhạy thế hả em?",
+            "reverse_l2": "Dạ kim tiền thảo kết hợp râu mèo lợi tiểu mát thận nhạy lắm anh,",
+            "reverse_l3": "chứ để cặn lắng làm đau quặn lưng dưới mỗi lần đi tiểu phát sợ,",
+            "confession_cmt": "Anh đau âm ỉ thắt lưng tiểu buốt tiểu rắt từng giọt khổ sở quá uống đỡ ko em?",
+            "confession_l2": "Anh dùng đều cho em không cải thiện cứ đến vả thẳng vào mặt em,",
+            "confession_l3": "em tự tin vậy luôn chứ để cặn sỏi tích lâu ngày biến chứng mệt lắm,",
+            "skeptic_cmt": "Cặn thận tiểu buốt mấy năm rồi, uống êm được chú thưởng mày 1 tỷ!",
+            "skeptic_l2": "Không cần một tỷ đâu chú ơi chú dùng đều đúng liệu trình lọ này,",
+            "skeptic_l3": "kéo vào giỏ hàng đọc khách phản hồi khen nức nở biết cháu nói thật,",
+            "mistake_l1": "Bác nào hay nhịn tiểu lười uống nước lọc lại ngồi lì cả ngày dài,",
+            "mistake_l2": "cặn khoáng lắng đọng trong thận lâu ngày gây đau quặn thắt lưng dữ dội,",
+            "mistake_l3": "phải uống nhiều nước kết hợp thảo dược lợi tiểu đào thải cặn ra sớm,",
+            "symptom_l1": "Cô bác nào đang đau tức âm ỉ vùng thắt lưng lan xuống bụng dưới,",
+            "symptom_l2": "đi tiểu buốt rắt nước tiểu vàng đục và đêm phải dậy đi nhiều lần,",
+            "symptom_l3": "đó là dấu hiệu đường tiết niệu lắng cặn cần chăm sóc ngay lập tức,",
+            "pain_bridge": "để cơn đau quặn hành hạ mỗi lần đi vệ sinh đều ám ảnh vô cùng,",
+            "solution_intro": f"sáng hai viên chiều hai viên sau ăn cùng lọ {brand} này nhá,",
+            "solution_mech": "hỗ trợ lợi tiểu lợi mật tăng đào thải cặn lắng giúp nhẹ lưng êm bụng,",
+            "ing_l1": "công thức kết hợp cao kim tiền thảo đậm đặc cùng chiết xuất râu mèo,",
+            "ing_l2": "toàn vị thảo mộc Đông y lành tính chuyên hỗ trợ thanh nhiệt đường tiết niệu,",
+            "ing_l3": "viên gọn dễ uống kết hợp uống đủ hai lít nước lọc mỗi ngày nhá,",
+            "sale_l1": "hộp ba mươi viên đóng lọ kín đáo mang theo đi làm uống rất tiện,",
+            "sale_l2": f"khách phản hồi tích cực khen nức nở nay trợ giá {promo_price},",
+            "sale_l3": "cô bác bấm ngay giỏ hàng góc trái lấy liệu trình ưu đãi hôm nay nhá.",
+        }
+
+    # 0C. HO ĐỜM / ĐAU RÁT HỌNG / VIÊN NGẬM THẢO MỘC (VD: Viên Ngậm Gừng Dòi Tím 1737541916833449803)
+    if any(k in txt for k in ("giảm ho", "dịu họng", "đau họng", "viên ngậm", "dòi tím", "tiêu đờm", "khản tiếng")):
+        brand = _extract_clean_spoken_product_name(title, "viên ngậm gừng dòi tím")
+        return {
+            "category": "throat_cough",
+            "prod_spoken": brand,
+            "challenge_l1": "Bác nào ho khù khụ ngứa rát cổ họng cả đêm ngậm viên này vào",
+            "challenge_l2": "mà không dịu êm nhá anh chị cứ đến vả thẳng vào mặt em luôn,",
+            "challenge_l3": "em tự tin vậy luôn đấy ấm họng thông cổ ngay từ viên đầu tiên,",
+            "reverse_cmt": "Ngậm có mấy viên mà cổ họng êm ru ngủ thẳng tới sáng luôn, cay gắt ko em?",
+            "reverse_l2": "Dạ vị gừng quyện thảo mộc ấm thanh dịu ngọt dễ ngậm lắm chị ơi,",
+            "reverse_l3": "chứ trở trời nằm điều hoà ngứa cổ ho sù sụ mất ngủ cả nhà,",
+            "confession_cmt": "Trở trời anh ho có đờm rát cổ nói chuyện hụt hơi, ngậm hũ này ăn thua ko em?",
+            "confession_l2": "Ngậm ngay cho em không dịu họng anh cứ đến vả thẳng vào mặt em,",
+            "confession_l3": "em tự tin vậy luôn chứ ho kéo dài rát cháy niêm mạc họng khổ lắm,",
+            "skeptic_cmt": "Ho ngứa cổ mấy tuần đổi đủ kẹo ngậm ko ăn thua, êm được cho 1 tỷ!",
+            "skeptic_l2": "Không cần một tỷ đâu bác ơi bác ngậm từ từ đúng viên gừng này,",
+            "skeptic_l3": "tinh chất gừng già với dòi tím thấm tới đâu cổ họng dịu tới đấy,",
+            "mistake_l1": "Bác nào đang ngứa họng ho đờm dừng ngay việc uống nước đá lạnh đi,",
+            "mistake_l2": "hơi lạnh làm cổ họng co thắt khiến cơn ho đêm kéo dài dai dẳng,",
+            "mistake_l3": "cần giữ ấm cổ họng liên tục bằng thảo mộc gừng già với dòi tím,",
+            "symptom_l1": "Ai cứ nằm xuống là ngứa cổ ho từng cơn vướng đờm đặc trong họng,",
+            "symptom_l2": "sáng dậy rát cổ khản đặc tiếng nói chuyện một lúc là hụt hơi ngay,",
+            "symptom_l3": "thì để sẵn ngay một hũ viên ngậm thảo mộc này trong túi áo nhá,",
+            "pain_bridge": "để cổ họng khô rát ho sù sụ suốt đêm vừa mất ngủ vừa rạc người,",
+            "solution_intro": f"mỗi ngày ngậm từ từ ba đến năm viên {brand} này cho em,",
+            "solution_mech": "vị ấm thảo mộc lan đều làm dịu họng giảm ngứa cổ nhẹ đờm êm ái,",
+            "ing_l1": "nấu cô đặc từ gừng sẻ già ấm nóng kết hợp lá dòi tím dân gian,",
+            "ing_l2": "thảo mộc thiên nhiên lành tính không phẩm màu hoá học gắt cổ chút nào,",
+            "ing_l3": "người lớn hay làm nghề nói nhiều giáo viên tài xế ngậm đều rất hợp,",
+            "sale_l1": "hũ một trăm gam nhiều viên ngậm dôi lắm đang có ưu đãi tặng kèm,",
+            "sale_l2": f"khách phản hồi tích cực khen nức nở giá chỉ {promo_price},",
+            "sale_l3": "các bác bấm ngay giỏ hàng góc trái đặt sẵn trong nhà phòng ho nhá.",
+        }
+
+    # 1. GAN / THANH LỌC / GIẢI ĐỘC (VD: Cà Gai Leo Xạ Đen 1736988441412339468 / DrVitality 1738158146037843775)
     if any(k in txt for k in ("gan", "liver", "kế sữa", "thanh lọc", "mát gan", "milk thistle", "giải độc")):
         brand = "viên hỗ trợ gan DrVitality" if "vitality" in txt else f"lọ {short_name}"
         has_kessua = any(k in txt for k in ("kế sữa", "milk thistle", "chiết xuất sữa"))
@@ -1106,7 +1219,7 @@ def _generate_ai_health_scripts_via_cliproxy(
         f"   - `scene4` (BÁN HÀNG & CHỐT ĐƠN): Cách dùng ngắn gọn + nhắc khách hàng phản hồi tích cực khen nức nở (TUYỆT ĐỐI KHÔNG nói đánh giá 5 sao / năm sao) + chỉ nói khoảng giá ước lượng ({anchor_price} nay trợ giá {promo_price} — TUYỆT ĐỐI KHÔNG đọc con số giá tiền cụ thể như 68k, 148k để tránh vi phạm khi đổi giá) + mời bấm giỏ hàng góc trái màn hình.\n"
         "2. NGÂN SÁCH ÂM TIẾT AN TOÀN KHÔNG HỤT CHỮ: Mỗi cảnh (`scene1`..`scene4`) gồm ĐÚNG 3 dòng, tổng cộng **42–49 âm tiết phát âm tiếng Việt/cảnh** (tuyệt đối không dưới 38 và không vượt 50 âm tiết để nhân vật đọc tròn vành rõ chữ, dứt câu trước 9.4s không bao giờ hụt từ cuối). Viết số thành chữ tiếng Việt tự nhiên.\n"
         "3. NỐI MẠCH XUYÊN SUỐT: Cuối `scene1`, `scene2`, `scene3` kết bằng dấu phẩy `,` (câu mở tiếp diễn); chỉ dòng cuối `scene4` kết bằng dấu chấm `.`.\n"
-        "4. BẮT BUỘC DÙNG KHẨU NGỮ ĐỜI THƯỜNG MỘC MẠC & HOOK NẶNG THỰC CHIẾN NHƯ MẪU (`em đố bác nào... còn bị đến đây vả thẳng mặt em`, `mỗi ngày một ly không bay bay mới là chuyện lạ đấy`, `đẹp như gạch đỏ xây nhà sao không bán hộp to`, `vợ không cho hôn kiểu lốc xoáy`, `chảy siro chân răng`, `chị cho mày một tỷ`, `dứt tình trạng này bùm bụp`, `khách phản hồi tích cực khen nức nở`). CẤM TUYỆT ĐỐI: đọc giá tiền chính xác, '5 sao/năm sao/5*/chữa khỏi/đặc trị/trị dứt điểm/100%/thuốc chữa bệnh/TikTok/Shopee/làm con chó/cứt'."
+        "4. BẮT BUỘC DÙNG KHẨU NGỮ ĐỜI THƯỜNG MỘC MẠC & CÂU THÔ TỰ TIN HOOK NẶNG THỰC CHIẾN NHƯ MẪU (`nếu không hiệu quả thì anh chị cứ đến vả thẳng vào mặt em, em tự tin vậy luôn`, `dùng mà không êm các bác cứ đến đây vả thẳng mặt em thoải mái đi`, `mỗi ngày một ly không bay bay mới là chuyện lạ đấy`, `đẹp như gạch đỏ xây nhà sao không bán hộp to`, `vợ không cho hôn kiểu lốc xoáy`, `chảy siro chân răng`, `chị cho mày một tỷ`, `dứt tình trạng này bùm bụp`, `khách phản hồi tích cực khen nức nở`). CẤM TUYỆT ĐỐI: đọc giá tiền chính xác, '5 sao/năm sao/5*/chữa khỏi/đặc trị/trị dứt điểm/100%/thuốc chữa bệnh/TikTok/Shopee/làm con chó/cứt'."
     )
 
     user_prompt = (
@@ -1491,7 +1604,9 @@ def generate_project_from_template(
 
     prod_type_en = str(info_data.get("prod_type_en_override") or "").strip() or _infer_health_product_type_en(pname, desc)
     custom_bg_override = info_data.get("custom_background") if isinstance(info_data.get("custom_background"), dict) else None
+    custom_bgs_list = info_data.get("custom_backgrounds_list") if isinstance(info_data.get("custom_backgrounds_list"), list) else None
     custom_script_override = info_data.get("custom_script_pack") if isinstance(info_data.get("custom_script_pack"), dict) else None
+    custom_scripts_list = info_data.get("custom_scripts_list") if isinstance(info_data.get("custom_scripts_list"), list) else None
     preserve_existing = bool(info_data.get("preserve_existing_variants", False))
     target_variant_key = str(info_data.get("target_variant_key") or "").strip()
     videos_json = {}
@@ -1532,11 +1647,17 @@ def generate_project_from_template(
             var_counter += 1
             vkey = target_variant_key if (target_variant_key and char_vpc == 1 and len(char_vpc_map) == 1) else f"{ck}_v{v_idx}"
             char_v = vkey
-            bg = custom_bg_override or bg_presets[(var_counter - 1) % len(bg_presets)]
+            if custom_bgs_list and (var_counter - 1) < len(custom_bgs_list) and isinstance(custom_bgs_list[var_counter - 1], dict):
+                bg = custom_bgs_list[var_counter - 1]
+            else:
+                bg = custom_bg_override or bg_presets[(var_counter - 1) % len(bg_presets)]
             style_label = bg.get("style", "Phòng Tư Vấn Sức Khoẻ")
 
             target_arch_id = archetype_plan[var_counter - 1]
-            if custom_script_override and v_idx == 1:
+            if custom_scripts_list and (var_counter - 1) < len(custom_scripts_list) and isinstance(custom_scripts_list[var_counter - 1], dict):
+                script_pack = dict(custom_scripts_list[var_counter - 1])
+                target_arch_id = str(script_pack.get("archetype_id") or target_arch_id)
+            elif custom_script_override and v_idx == 1:
                 script_pack = dict(custom_script_override)
                 target_arch_id = str(script_pack.get("archetype_id") or target_arch_id)
             elif ai_variants and (var_counter - 1) < len(ai_variants):

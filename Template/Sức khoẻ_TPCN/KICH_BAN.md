@@ -23,8 +23,8 @@ Tài liệu này là **System Skill chuẩn cho AI LLM & Generator** của Templ
 ## 2. Cái "Chất" Văn Nói Đời Thường Của Video Mẫu (`01` → `10`)
 
 Kịch bản PHẢI viết bằng **100% khẩu ngữ trò chuyện đời thường miền Bắc — mộc mạc, thẳng thắn, nhanh gọn, gần gũi như anh/chú hàng xóm ngồi bàn trà mách nước**, tuyệt đối KHÔNG viết văn chương quảng cáo hay đọc vẹt bao bì:
-1. **Khẩu ngữ đệm tạo nhịp đời thường liên tục**:
-   - *"em nói thật sự luôn"*, *"cái này em tự tin vậy luôn"*, *"dùng ngay và luôn cho em nhá"*, *"bao nhiêu cái cũng được luôn"*, *"thì mua hộp to làm gì hả anh"*, *"nó thơm ngon nó dễ uống lắm, không hề khó uống một xíu nào đâu"*, *"đúng không các bác?"*, *"nhìn thấy bằng mắt thường luôn"*, *"hiệu quả mà chả đáng bao nhiêu đâu các bác ạ"*.
+1. **Khẩu ngữ đệm & Câu thô tự tin "Cược Thẳng Mặt" tạo nhịp đời thường liên tục**:
+   - *"nếu không hiệu quả thì anh chị cứ đến vả thẳng vào mặt em, em tự tin vậy luôn"*, *"dùng mà không êm các bác cứ đến tận nơi vả thẳng vào mặt em thoải mái đi"*, *"em nói thật sự luôn"*, *"dùng ngay và luôn cho em nhá"*, *"bao nhiêu cái cũng được luôn"*, *"thì mua hộp to làm gì hả anh"*, *"nó thơm ngon dễ uống lắm, không hề khó uống một xíu nào đâu"*, *"đúng không các bác?"*, *"hiệu quả mà chả đáng bao nhiêu đâu các bác ạ"*.
 2. **LUẬT CẤM TUYỆT ĐỐI CỤM TỪ "ĐÁNH GIÁ 5 SAO / 5*"**:
    - **TUYỆT ĐỐI KHÔNG NÓI**: *"toàn đánh giá 5 sao"*, *"đánh giá năm sao"*, *"review 5*"*.
    - **THAY BẰNG CÁCH NÓI TỰ NHIÊN UY TÍN**: *"khách hàng dùng xong phản hồi tích cực khen nức nở luôn mọi người nhá"*, *"các bác nhấn vào giỏ hàng kéo xuống đọc phản hồi khách khen nức nở là biết em nói thật hay không nhá"*.
