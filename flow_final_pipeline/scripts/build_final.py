@@ -58,6 +58,99 @@ def probe_clip_duration(clip_path: str, default_dur: float = 10.0) -> float:
     return default_dur
 
 
+def compute_face_safe_comment_pos_y(
+    scene1_video_path: str,
+    card_png_path: str,
+    requested_y: int = 950,
+    max_scale_w: int = 820,
+) -> int:
+    """
+    Ensure the TikTok Reply-to-Comment sticker NEVER overlaps the character's face/head on 1080x1920 vertical video:
+      1. Detects face bounding boxes across early frames (0.5s, 1.8s, 3.2s) of Scene 1 via OpenCV Haar cascades.
+      2. Places the comment card cleanly BELOW the character's chin (`chin_y + 42px`, chest zone like @daumegym31),
+         clamped safely above Karaoke subtitles (`y <= 1555 - card_h`).
+      3. Even if OpenCV is unavailable or face is angled, strictly forbids the portrait head band `[240 .. 940]`.
+    """
+    card_h = 260
+    try:
+        from PIL import Image as _PilIm
+        with _PilIm.open(card_png_path) as _cim:
+            cw, ch = _cim.size
+            if cw > 0 and ch > 0:
+                eff_w = min(max_scale_w, cw)
+                card_h = int(round(ch * (eff_w / float(cw))))
+    except Exception:
+        pass
+
+    detected_head_top = None
+    detected_chin_bot = None
+    if scene1_video_path and os.path.isfile(scene1_video_path):
+        try:
+            import cv2 as _cv2
+            import numpy as _np_bf
+
+            cascades = []
+            for cname in ("haarcascade_frontalface_default.xml", "haarcascade_frontalface_alt2.xml"):
+                cp = os.path.join(_cv2.data.haarcascades, cname)
+                if os.path.isfile(cp):
+                    c_obj = _cv2.CascadeClassifier(cp)
+                    if not c_obj.empty():
+                        cascades.append(c_obj)
+            if cascades:
+                sw, sh = 540, 960
+                fb_len = sw * sh
+                for ss in (0.55, 1.80, 3.10):
+                    r_f = subprocess.run(
+                        [
+                            "ffmpeg", "-v", "error",
+                            "-ss", f"{ss:.2f}",
+                            "-i", scene1_video_path,
+                            "-vf", f"scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,scale={sw}:{sh}",
+                            "-frames:v", "1",
+                            "-f", "rawvideo", "-pix_fmt", "gray", "-",
+                        ],
+                        capture_output=True,
+                        timeout=6,
+                    )
+                    if r_f.returncode != 0 or len(r_f.stdout) < fb_len:
+                        continue
+                    gray = _np_bf.frombuffer(r_f.stdout[:fb_len], dtype=_np_bf.uint8).reshape((sh, sw))
+                    gray_eq = _cv2.equalizeHist(gray)
+                    best_box = None
+                    for cas in cascades:
+                        faces = cas.detectMultiScale(gray_eq, scaleFactor=1.1, minNeighbors=4, minSize=(75, 75))
+                        for (fx, fy, fw, fh) in faces:
+                            # Map to 1080x1920
+                            X, Y, W, H = fx * 2, fy * 2, fw * 2, fh * 2
+                            if 80 <= Y <= 1020 and W >= 150:
+                                if best_box is None or (W * H) > (best_box[2] * best_box[3]):
+                                    best_box = (X, Y, W, H)
+                        if best_box is not None:
+                            break
+                    if best_box is not None:
+                        _, Y, _, H = best_box
+                        h_top = max(0, int(Y - H * 0.42))
+                        c_bot = int(Y + H * 1.15)
+                        detected_head_top = h_top if detected_head_top is None else min(detected_head_top, h_top)
+                        detected_chin_bot = c_bot if detected_chin_bot is None else max(detected_chin_bot, c_bot)
+        except Exception:
+            pass
+
+    y = int(requested_y)
+    max_allowed_y = max(930, 1555 - card_h)
+    if detected_chin_bot is not None and detected_head_top is not None:
+        safe_chest_y = detected_chin_bot + 40
+        # Check if requested position overlaps [detected_head_top - 16 .. safe_chest_y]
+        if (y + card_h) > (detected_head_top - 16) and y < safe_chest_y:
+            y = safe_chest_y
+    else:
+        # Fallback portrait head-zone guard: never place comment card across [220 .. 945]
+        if (y + card_h) > 220 and y < 945:
+            y = 950
+
+    return min(y, max_allowed_y)
+
+
 def build_ass(spec, ass_path, scene_durations, subtitle_settings=None):
     if build_ass_from_subtitle_settings is not None:
         return build_ass_from_subtitle_settings(
@@ -121,6 +214,7 @@ def main():
     spec = json.load(open(spec_path, encoding="utf-8"))
     n_scenes = len(spec["scenes"])
     assert n_scenes >= 2, "need at least 2 scenes"
+    orig_scene_files = [os.path.join(base, sc["file"]) for sc in spec["scenes"]]
 
     # 0. Hậu kỳ phân tích lại giọng nói: cắt khoảng lặng & lọc từ lặp để nói xuyên suốt như 1 video liền mạch
     if spec.get("postprocess_speech_continuity"):
@@ -184,7 +278,11 @@ def main():
             cmt_end_s = float(cc_cfg.get("end_sec", 4.8))
             raw_px = str(cc_cfg.get("pos_x") if cc_cfg.get("pos_x") is not None else "48").strip()
             cmt_pos_x = "(W-w)/2" if raw_px.lower() in ("center", "(w-w)/2") else raw_px
-            cmt_pos_y = int(cc_cfg.get("pos_y", 840))
+            req_pos_y = int(cc_cfg.get("pos_y", 950))
+            sc1_for_face = os.path.join(base, spec["scenes"][0]["file"]) if spec.get("scenes") else ""
+            if not os.path.isfile(sc1_for_face) and orig_scene_files:
+                sc1_for_face = orig_scene_files[0]
+            cmt_pos_y = compute_face_safe_comment_pos_y(sc1_for_face, cmt_card_abs, requested_y=req_pos_y)
         else:
             cmt_card_rel = ""
 
@@ -193,9 +291,18 @@ def main():
         for sc in spec["scenes"]
     ]
     speech_tempo = float(spec.get("speech_tempo") or 1.0)
+    if abs(speech_tempo - 1.0) < 0.015 and _esm is not None:
+        try:
+            cfg_tempo = float((_esm.load_engine_settings() or {}).get("final_speech_tempo") or 1.0)
+            if 0.85 <= cfg_tempo <= 1.30:
+                speech_tempo = cfg_tempo
+        except Exception:
+            pass
     if speech_tempo < 0.85 or speech_tempo > 1.30:
         speech_tempo = 1.0
     use_tempo = abs(speech_tempo - 1.0) >= 0.015
+    if use_tempo:
+        print(f"SPEECH_TEMPO_ACTIVE: {speech_tempo:.2f}x", flush=True)
     scene_durations = [
         (d / speech_tempo if use_tempo else d)
         for d in raw_scene_durations
@@ -354,13 +461,42 @@ def main():
         prev = nxt
 
     # 1B. Chèn Card Rep Comment TikTok chuẩn Postfully ở phần mở đầu Cảnh 1 (giữ nguyên độ nét & tỷ lệ auto-fit gốc)
+    next_extra_input_idx = n_scenes + n_ov
     if cmt_card_rel:
-        cmt_input_idx = n_scenes + n_ov
+        cmt_input_idx = next_extra_input_idx
+        next_extra_input_idx += 1
         fc += (
             f"[{cmt_input_idx}:v]scale='min(820,iw)':-1,format=rgba[vcmt];"
             f"[{prev}][vcmt]overlay={cmt_pos_x}:{cmt_pos_y}:eof_action=repeat:enable='between(t,{cmt_start_s:.2f},{cmt_end_s:.2f})'[vcmt_out];"
         )
         prev = "vcmt_out"
+
+    # 1C. Tự động che logo góc phải dưới cố định của Google Vids bằng icon Trái Tim nhỏ gọn (88x88 tại 856:1693)
+    vids_badge_abs = ""
+    if spec.get("cover_vids_logo") is not False:
+        try:
+            import vids_watermark_badge as _vwb
+            cand_vids_clips = list(
+                dict.fromkeys(
+                    orig_scene_files + [os.path.join(base, sc["file"]) for sc in spec["scenes"]]
+                )
+            )
+            need_vids_cover = bool(spec.get("cover_vids_logo")) or any(
+                _vwb.clip_has_vids_watermark(p) for p in cand_vids_clips
+            )
+            if need_vids_cover:
+                badge_style = str(spec.get("vids_badge_style") or "").strip() or _vwb.choose_vids_badge_style(out_rel)
+                vids_badge_abs = _vwb.ensure_vids_badge_png(badge_style)
+                badge_input_idx = next_extra_input_idx
+                next_extra_input_idx += 1
+                fc += (
+                    f"[{badge_input_idx}:v]format=rgba[vvids_badge];"
+                    f"[{prev}][vvids_badge]overlay={_vwb.BADGE_X}:{_vwb.BADGE_Y}:eof_action=repeat[vvids_cov];"
+                )
+                prev = "vvids_cov"
+        except Exception as vw_err:
+            print(f"[WARN] vids_watermark_badge check skipped: {vw_err}", flush=True)
+            vids_badge_abs = ""
 
     # 2. Render Phụ đề chuyên nghiệp từ Kho Template Subtitle (`[vout]`)
     fc += f"[{prev}]ass='{ass_rel}'[vout]"
@@ -372,25 +508,24 @@ def main():
         cmd += ["-i", im]
     if cmt_card_rel:
         cmd += ["-i", cmt_card_rel]
+    if vids_badge_abs:
+        cmd += ["-i", vids_badge_abs]
     cmd += [
         "-filter_complex", fc,
         "-map", "[vout]", "-map", "[acat]",
         "-r", str(TARGET_FPS),
         "-threads", str(threads_cnt),
     ]
+    cmd_prefix = list(cmd)
+    cmd_tail = ["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", tmp_out_rel]
     if use_nvenc:
-        cmd += ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20"]
+        cmd = cmd_prefix + ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20"] + cmd_tail
     else:
-        cmd += ["-c:v", "libx264", "-preset", cpu_preset, "-crf", "19"]
-    cmd += [
-        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", tmp_out_rel,
-    ]
+        cmd = cmd_prefix + ["-c:v", "libx264", "-preset", cpu_preset, "-crf", "19"] + cmd_tail
     ff_res = subprocess.run(cmd, cwd=base, capture_output=True, text=True)
     if ff_res.returncode != 0 and use_nvenc:
         # Fallback sang libx264 nếu h264_nvenc quá tải phiên GPU song song
-        cmd_cpu = [c for c in cmd if c not in ("h264_nvenc", "-preset", "p4", "-cq", "20")]
-        idx_out = len(cmd_cpu) - 5
-        cmd_cpu = cmd_cpu[:idx_out] + ["-c:v", "libx264", "-preset", cpu_preset, "-crf", "19"] + cmd_cpu[idx_out:]
+        cmd_cpu = cmd_prefix + ["-c:v", "libx264", "-preset", cpu_preset, "-crf", "19"] + cmd_tail
         ff_res = subprocess.run(cmd_cpu, cwd=base, capture_output=True, text=True)
     if ff_res.returncode != 0:
         err_tail = "\n".join((ff_res.stderr or "").strip().splitlines()[-8:]) or f"exit code {ff_res.returncode}"
@@ -398,6 +533,7 @@ def main():
         raise RuntimeError(f"FFmpeg ghép video thất bại: {err_tail[:320]}")
 
     dst_central = out
+    thumb_root_override_bf = None  # output root của lần build này (để thumbnail đi cùng chỗ với video)
     try:
         ws_root = os.path.dirname(os.path.dirname(base))
         final_videos_dir = os.path.join(ws_root, "final_videos")
@@ -416,6 +552,7 @@ def main():
             target_fv_dir = os.path.join(final_videos_dir, char_folder_bf) if char_folder_bf else final_videos_dir
             os.makedirs(target_fv_dir, exist_ok=True)
             dst_central = os.path.join(target_fv_dir, os.path.basename(out_rel))
+            thumb_root_override_bf = os.path.dirname(final_videos_dir)
             shutil.copy2(tmp_out, dst_central)
             try:
                 os.remove(tmp_out)
@@ -468,6 +605,7 @@ def main():
                             os.path.splitext(os.path.basename(dst_central))[0] + "_thumb.jpg",
                             char_key=char_v_sp,
                             pid=pid_dir,
+                            root_override=thumb_root_override_bf,
                         )
                         if os.path.abspath(central_th) != os.path.abspath(ex_th):
                             shutil.copy2(ex_th, central_th)

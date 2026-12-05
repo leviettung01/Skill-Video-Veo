@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -325,11 +326,13 @@ class TestPart2StudioRetryAndDeleteUnfinished(unittest.TestCase):
             (tdir / "transform.json").write_text(json.dumps({"id": "tr_del_01"}), encoding="utf-8")
             (tdir / "scene_1.mp4").write_bytes(b"half_done")
 
+            import engine_settings_manager as _esm_real
             with (
                 mock.patch.object(sws, "WORKSPACE", str(tmp_path)),
                 mock.patch.object(sws, "PROJECTS_DIR", str(projs)),
                 mock.patch.object(sws, "FINAL_VIDEOS_DIR", str(finals)),
                 mock.patch.object(sws, "sync_web_ui", return_value=None),
+                mock.patch.object(_esm_real, "WS_DIR", str(tmp_path)),
             ):
                 r_basic = sws.delete_unfinished_variant("888001", vkey="v2")
                 self.assertTrue(r_basic.get("ok"), msg=str(r_basic))
@@ -413,21 +416,30 @@ class TestPart3PortableSettingsAndThumbnails(unittest.TestCase):
             ):
                 bf.main()
 
-            expected_final = finals_dir / "777001_nv2_v1.mp4"
-            expected_sidecar = finals_dir / "777001_nv2_v1_thumb.jpg"
+            # Từ bản "lưu theo nhân vật": video vào final_videos/<nv>/, thumbnail vào thumbnails/<nv>/
+            # của CÙNG output root với lần build (không được ghi ra thư mục output thật của máy).
+            expected_final = finals_dir / "nv2" / "777001_nv2_v1.mp4"
+            expected_sidecar = finals_dir.parent / "thumbnails" / "nv2" / "777001_nv2_v1_thumb.jpg"
             self.assertTrue(expected_final.is_file())
             self.assertEqual(len(injected_calls), 1, "Phải gọi inject_thumbnail_01s_into_video ngay cả khi --skip-auto-thumb")
             self.assertEqual(Path(injected_calls[0][0]), expected_final)
             self.assertEqual(Path(injected_calls[0][1]), thumb_file)
-            self.assertTrue(expected_sidecar.is_file(), "Phải xuất kèm file thumbnail sidecar cạnh video final")
+            self.assertTrue(expected_sidecar.is_file(), "Phải xuất kèm thumbnail vào thumbnails/<nhân vật>/ của cùng output root")
 
     def test_portable_settings_clears_stale_flow_profiles_and_workspace_clean(self):
         import engine_settings_manager as esm
 
-        # 1. Workspace default engine_settings.json has no machine-specific Flow profile
-        ws_cfg = json.loads((REPO_ROOT / "flow_final_pipeline" / "engine_settings.json").read_text(encoding="utf-8"))
+        # 1. Bản mặc định đi kèm tool (engine_settings.default.json) không chứa thông tin riêng của máy dev.
+        #    engine_settings.json là file theo từng máy, không nằm trong git nên không kiểm tra ở đây.
+        ws_cfg = json.loads((REPO_ROOT / "flow_final_pipeline" / "engine_settings.default.json").read_text(encoding="utf-8"))
         self.assertEqual(ws_cfg.get("selected_flow_profile", ""), "")
         self.assertEqual(ws_cfg.get("selected_flow_profiles", []), [])
+        self.assertEqual(ws_cfg.get("output_root_dir", ""), "")
+        tracked = subprocess.run(
+            ["git", "ls-files", "flow_final_pipeline/engine_settings.json"],
+            cwd=str(REPO_ROOT), capture_output=True, text=True,
+        ).stdout.strip()
+        self.assertEqual(tracked, "", "engine_settings.json là file theo máy, không được commit")
         self.assertTrue(ws_cfg.get("auto_generate_thumbnail"))
         self.assertTrue(ws_cfg.get("auto_inject_thumbnail_01s"))
 
@@ -713,14 +725,22 @@ class TestPart4SecureLicenseGatedMCP(unittest.TestCase):
             "list_projects": lambda: [{"id": "p1", "name": "SP Test", "status": "done", "project_dir": r"C:\secret\p1"}],
             "list_running": lambda: [],
         }
-        code, call_resp = self.mbs.handle_mcp_http_request(
-            raw_body=json.dumps(
-                {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "projects_list", "arguments": {}}}
-            ).encode("utf-8"),
-            headers=hdrs,
-            client_host="127.0.0.1",
-            ctx=fake_ctx,
-        )
+        import sync_web_ui_state as _sws_mcp
+        import veo_skill_cli as _core_mcp
+        _fake_index = [{"id": "p1", "name": "SP Test", "status": "done", "project_dir": r"C:\secret\p1"}]
+        # Không dựa vào danh sách dự án thật trên máy chạy test.
+        with (
+            mock.patch.object(_core_mcp, "_load_projects_index", return_value=_fake_index),
+            mock.patch.object(_sws_mcp, "sync_web_ui", return_value=None),
+        ):
+            code, call_resp = self.mbs.handle_mcp_http_request(
+                raw_body=json.dumps(
+                    {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "projects_list", "arguments": {}}}
+                ).encode("utf-8"),
+                headers=hdrs,
+                client_host="127.0.0.1",
+                ctx=fake_ctx,
+            )
         self.assertEqual(code, 200, msg=str(call_resp))
         payload = json.loads(call_resp["result"]["content"][0]["text"])
         self.assertTrue(payload["ok"])

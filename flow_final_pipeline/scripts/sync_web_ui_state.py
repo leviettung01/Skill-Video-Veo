@@ -23,6 +23,8 @@ def _hotpatch_live_modules():
     """Keep long-lived server.py in-memory transform_engine & grok_video_tool Flow
     RPC helpers synchronized with disk without restarting CaptchaBridge on :4000.
     """
+    if getattr(sys, "frozen", False):
+        return  # bản đóng gói không có file nguồn trên đĩa để nạp lại
     cache = getattr(builtins, "_SKILLVEO_HOTPATCH_MTIMES", None)
     if not isinstance(cache, dict):
         cache = {}
@@ -251,6 +253,14 @@ except Exception:
     _sp_sws = None
 
 WORKSPACE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if WORKSPACE not in sys.path:
+    sys.path.insert(0, WORKSPACE)
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    WORKSPACE = str(_get_ws_dir())
+except Exception:
+    pass
 PROJECTS_DIR = _sp_sws.get_projects_dir() if _sp_sws is not None else os.path.join(WORKSPACE, "projects")
 FINAL_VIDEOS_DIR = _sp_sws.get_final_videos_dir() if _sp_sws is not None else os.path.join(WORKSPACE, "final_videos")
 THUMBS_ROOT_DIR = _sp_sws.get_thumbnails_dir() if _sp_sws is not None else os.path.join(WORKSPACE, "thumbnails")
@@ -1004,6 +1014,8 @@ def _sync_web_ui_locked(force: bool = True):
         tpl_code = str(prompts_data.get("template_code") or info_data.get("template_code") or "001")
         tpl_name = str(prompts_data.get("template_name") or info_data.get("template_name") or "Nhà Xưởng")
         vpc_val = int(prompts_data.get("videos_per_character") or 3)
+        script_mode_val = str(prompts_data.get("script_mode") or "")
+        script_source_val = str(prompts_data.get("script_source") or "")
 
         state_path = os.path.join(pdir, "flow_state.json")
         state_mtime_orig = os.path.getmtime(state_path) if os.path.exists(state_path) else 0.0
@@ -1308,6 +1320,8 @@ def _sync_web_ui_locked(force: bool = True):
             "template_code": tpl_code,
             "template_name": tpl_name,
             "videos_per_character": vpc_val,
+            "script_mode": script_mode_val,
+            "script_source": script_source_val,
             "settings": {
                 "role_skill_file": "FlowFinalPipeline.MD",
                 "img_model": "Nano Banana 2.1 (2K)",
@@ -1367,6 +1381,8 @@ def _sync_web_ui_locked(force: bool = True):
                 "template_code": tpl_code,
                 "template_name": tpl_name,
                 "videos_per_character": vpc_val,
+                "script_mode": script_mode_val,
+                "script_source": script_source_val,
                 "settings": proj_obj["settings"],
             }
         ))
@@ -1574,6 +1590,41 @@ def _sync_web_ui_locked(force: bool = True):
             f_rendered_mb = round(sum(os.path.getsize(fp) for fp in f_inter_files) / (1024 * 1024), 1)
             f_step_msg = fproj.get("status_message") or ""
 
+            f_created_str = str(fproj.get("created_at") or "").strip()
+            f_created_ts = _parse_ts_value(f_created_str, 0.0)
+            if f_created_ts <= 0:
+                try:
+                    f_created_ts = os.path.getctime(fdir)
+                except OSError:
+                    f_created_ts = os.path.getctime(fjson_path)
+                f_created_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(f_created_ts))
+
+            raw_f_upd = str(fproj.get("updated_at") or "").strip()
+            if len(raw_f_upd) in (5, 8) and ":" in raw_f_upd and len(f_created_str) >= 10:
+                raw_f_upd = f"{f_created_str[:10]} {raw_f_upd}"
+            parsed_f_upd = _parse_ts_value(raw_f_upd, 0.0)
+            explicit_f_upd_ts = float(fproj.get("updated_ts") or 0.0)
+            f_vid_mtimes = []
+            if final_exists:
+                try:
+                    f_vid_mtimes.append(os.path.getmtime(final_vid_path))
+                except OSError:
+                    pass
+            for sc_mp4 in glob.glob(os.path.join(fdir, "fashion_scene_s*.mp4")):
+                if os.path.isfile(sc_mp4):
+                    try:
+                        f_vid_mtimes.append(os.path.getmtime(sc_mp4))
+                    except OSError:
+                        pass
+            if is_f_running:
+                try:
+                    f_vid_mtimes.append(os.path.getmtime(fjson_path))
+                except OSError:
+                    pass
+            f_ts_candidates = [t for t in [explicit_f_upd_ts, parsed_f_upd, f_created_ts, *f_vid_mtimes] if t > 0]
+            f_updated_ts = round(max(f_ts_candidates) if f_ts_candidates else os.path.getmtime(fjson_path), 3)
+            f_updated_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(f_updated_ts))
+
             f_proj_obj = {
                 "id": fpid,
                 "name": proj_title_f,
@@ -1586,8 +1637,10 @@ def _sync_web_ui_locked(force: bool = True):
                 "slide_overlay_image_paths": outfit_paths[:5],
                 "all_product_image_paths": all_prod_f,
                 "role_skill_file": "FlowFinalPipeline.MD",
-                "created_at": fproj.get("created_at") or now_str,
-                "updated_at": fproj.get("updated_at") or now_str,
+                "created_at": f_created_str,
+                "updated_at": f_updated_str,
+                "created_ts": round(f_created_ts, 3),
+                "updated_ts": f_updated_ts,
                 "total_products": len(f_products),
                 "done_products": f_done_cnt,
                 "running_products": f_run_cnt,
@@ -1644,9 +1697,10 @@ def _sync_web_ui_locked(force: bool = True):
                     "final_videos_dir": FINAL_VIDEOS_DIR,
                     "project_dir": fdir,
                     "role_skill_file": "FlowFinalPipeline.MD",
-                    "created_at": fproj.get("created_at") or time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getctime(fjson_path))),
-                    "updated_at": fproj.get("updated_at") or time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(fjson_path))),
-                    "updated_ts": float(fproj.get("updated_ts") or os.path.getmtime(fjson_path)),
+                    "created_at": f_created_str,
+                    "updated_at": f_updated_str,
+                    "created_ts": round(f_created_ts, 3),
+                    "updated_ts": f_updated_ts,
                     "total_products": len(f_products),
                     "done_products": f_done_cnt,
                     "running_products": f_run_cnt,

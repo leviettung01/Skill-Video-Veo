@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import os
+import re
 import sys
 import json
 import time
@@ -19,11 +20,19 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 WS_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, "..", ".."))
-GROK_DIR = WS_DIR
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 if WS_DIR not in sys.path:
     sys.path.insert(0, WS_DIR)
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    WS_DIR = str(_get_ws_dir())
+    if WS_DIR not in sys.path:
+        sys.path.insert(0, WS_DIR)
+except Exception:
+    pass
+GROK_DIR = WS_DIR
 try:
     import storage_paths as _sp
 except Exception:
@@ -197,10 +206,8 @@ def _rate_bucket_for_prof(prof_name: str = "") -> str:
 def _open_cffi_session(prof_name: str = ""):
     proxies = None
     if _apr is not None and prof_name:
-        try:
-            proxies = _apr.get_requests_proxies_for_profile(prof_name)
-        except Exception:
-            proxies = None
+        # Fail-closed: proxy đã gán mà hỏng → ProxyConfigError lan ra, không mở session bằng IP thật.
+        proxies = _apr.get_requests_proxies_for_profile(prof_name)
     kwargs = {"impersonate": "chrome131"}
     if proxies:
         kwargs["proxies"] = proxies
@@ -212,7 +219,11 @@ def _verify_prof_proxy_alive(prof_name: str) -> tuple:
     """Fast cached pre-flight check (180s TTL) so dead account proxies fail over cleanly without hanging Chrome."""
     if _apr is None or not prof_name:
         return True, ""
-    px = _apr.get_account_proxy(prof_name)
+    try:
+        px = _apr.get_account_proxy(prof_name)
+    except Exception as px_exc:
+        # Proxy đã gán nhưng sai cấu hình → coi như proxy chết để tài khoản được failover, không chạy IP thật.
+        return False, f"proxy_config_error: {px_exc}"
     if px is None:
         return True, ""
     cache_k = px.canonical_string()
@@ -795,6 +806,11 @@ def submit_scene_in_page(page, wiz, task):
             pass
 
     raw_model = str(sc.get("model_key") or task.get("model_key") or task.get("flow_video_model") or "").strip().lower()
+    wants_low_prio_lite = bool(
+        task.get("_zero_credit_low_priority")
+        or "low_priority" in raw_model
+        or "lower priority" in raw_model
+    )
     use_first_frame_i2v = bool(
         sc.get("use_first_frame_i2v")
         or task.get("use_first_frame_i2v")
@@ -806,14 +822,37 @@ def submit_scene_in_page(page, wiz, task):
     wf_uuid = str(uuid.uuid4())
     m_uuid = str(uuid.uuid4())
     b_uuid = str(uuid.uuid4())
-    h_prompt = [None, None, [[[sc["prompt"]]]]]
+    dur_sec = int(sc.get("duration_sec") or task.get("scene_duration_sec") or 10)
+    eff_prompt_str = str(sc["prompt"])
+    if (wants_low_prio_lite or ("veo" in raw_model and "lite" in raw_model)) and dur_sec >= 9:
+        eff_prompt_str = re.sub(
+            r"\[(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)s\]",
+            lambda m: f"[{round(float(m.group(1)) * 0.78, 1)}-{min(7.5, round(float(m.group(2)) * 0.78, 1))}s]",
+            eff_prompt_str,
+        )
+        eff_prompt_str = (
+            eff_prompt_str.replace("10-second", "8-second")
+            .replace("10 seconds", "8 seconds")
+            .replace("before 9.5s", "before 7.5s")
+            .replace("before 9.4s", "before 7.4s")
+            .replace("46-50 syllables", "52-56 syllables")
+            .replace("47-51 syllables", "53-57 syllables")
+        )
+    h_prompt = [None, None, [[[eff_prompt_str]]]]
     l_item = [None, None, None, None, m_uuid, wf_uuid]
     x_batch = [b_uuid, 1]
-    dur_sec = int(sc.get("duration_sec") or task.get("scene_duration_sec") or 10)
     aspect_int = 1  # 9:16 portrait
 
     if use_first_frame_i2v:
-        if raw_model.endswith(("_6s", "_8s", "_10s")) and "_i2v_" in raw_model:
+        if wants_low_prio_lite:
+            model_key = (
+                "veo_3_1_i2v_s_lite_4s_low_priority"
+                if dur_sec <= 4
+                else ("veo_3_1_i2v_s_lite_6s_low_priority" if dur_sec <= 6 else "veo_3_1_i2v_lite_low_priority")
+            )
+        elif "veo_3_1_i2v_lite" in raw_model or ("veo" in raw_model and "lite" in raw_model):
+            model_key = "veo_3_1_i2v_lite"
+        elif raw_model.endswith(("_6s", "_8s", "_10s")) and "_i2v_" in raw_model:
             model_key = sc.get("model_key") or task.get("model_key")
         elif "1.2" in raw_model or "macaron" in raw_model:
             model_key = f"macaron_cookie_i2v_{dur_sec}s"
@@ -826,7 +865,11 @@ def submit_scene_in_page(page, wiz, task):
             k_ctx = [None, 22, None, None, None, project_id, None, None, None, None, [rcap, 1]]
             return [[item_g], k_ctx, x_batch]
     else:
-        if raw_model.endswith(("_6s", "_8s", "_10s")):
+        if wants_low_prio_lite:
+            model_key = "veo_3_1_r2v_lite_low_priority"
+        elif "veo_3_1_r2v_lite" in raw_model or ("veo" in raw_model and "lite" in raw_model):
+            model_key = "veo_3_1_r2v_lite"
+        elif raw_model.endswith(("_6s", "_8s", "_10s")):
             model_key = sc.get("model_key") or task.get("model_key")
         elif "1.2" in raw_model or "macaron" in raw_model:
             model_key = f"macaron_cookie_r2v_{dur_sec}s"
@@ -1053,8 +1096,13 @@ def run_ffmpeg_build(pid, pdir, v_key):
             pass
     spec_path = os.path.join(pdir, f"spec_{v_key}.json")
     print(f"🎞️ [FFMPEG-THREAD | {pid} | {v_key.upper()}] Building Final 30s 1080p video...", flush=True)
+    build_cmd = (
+        [sys.executable, "--worker", "build_final", spec_path, "--skip-auto-thumb", "--inject-existing-thumb"]
+        if getattr(sys, "frozen", False)
+        else [sys.executable, BUILD_FINAL_SCRIPT, spec_path, "--skip-auto-thumb", "--inject-existing-thumb"]
+    )
     res = subprocess.run(
-        [sys.executable, BUILD_FINAL_SCRIPT, spec_path, "--skip-auto-thumb", "--inject-existing-thumb"],
+        build_cmd,
         cwd=pdir,
         capture_output=True,
         text=True,
@@ -1379,7 +1427,7 @@ def main():
     sys.stdout = _PerPidLogRouter(orig_stdout, only_pids)
 
     cfg = _esm.load_engine_settings() if _esm is not None else {}
-    VIDEO_PROVIDER = str(cfg.get("video_provider") or "google_flow").strip().lower()
+    VIDEO_PROVIDER = str(os.environ.get("FLOW_VIDEO_PROVIDER") or cfg.get("video_provider") or "google_flow").strip().lower()
     VIDS_MODEL = str(cfg.get("google_vids_model") or "omni").strip().lower()
     FLOW_VIDEO_MODEL = str(cfg.get("flow_video_model") or "").strip()
     FFMPEG_WORKERS = int(cfg.get("ffmpeg_render_workers") or 4)
@@ -1448,16 +1496,16 @@ def main():
     eff_cfg["multi_account_enabled"] = multi_acc_enabled
     eff_cfg["selected_flow_profiles"] = [a["profile_name"] for a in active_flow_accs]
     eff_flow = _esm.get_effective_flow_concurrency(cfg=eff_cfg) if (_esm is not None and hasattr(_esm, "get_effective_flow_concurrency")) else {}
-    MAX_INFLIGHT = int(eff_flow.get("max_total_inflight") or cfg.get("max_total_inflight") or 10)
-    MAX_INFLIGHT_PER_ACC = int(eff_flow.get("max_inflight_per_account") or cfg.get("max_inflight_per_account") or 5)
-    raw_delay_sec = float(eff_flow.get("submit_delay_sec") or cfg.get("submit_delay_sec") or 4.5)
+    MAX_INFLIGHT = int(os.environ.get("FLOW_MAX_TOTAL_INFLIGHT") or eff_flow.get("max_total_inflight") or cfg.get("max_total_inflight") or 10)
+    MAX_INFLIGHT_PER_ACC = int(os.environ.get("FLOW_MAX_PER_ACC") or eff_flow.get("max_inflight_per_account") or cfg.get("max_inflight_per_account") or 5)
+    raw_delay_sec = float(os.environ.get("FLOW_SUBMIT_DELAY_SEC") or eff_flow.get("submit_delay_sec") or cfg.get("submit_delay_sec") or 4.5)
     SUBMIT_DELAY_SEC = max(4.2, raw_delay_sec) if multi_acc_enabled else max(4.0, raw_delay_sec)
     GLOBAL_STAGGER_SEC = max(0.30, float(eff_flow.get("global_submit_stagger_sec") or cfg.get("global_submit_stagger_sec") or 0.7))
     UPSCALE_DL_WORKERS = int(eff_flow.get("upscale_download_workers") or cfg.get("upscale_download_workers") or 6)
     FLOW_SHARDING_MODE = str(cfg.get("flow_sharding_mode") or "auto").strip().lower()
     _ISOLATE_PER_ACC_CTX[0] = bool(cfg.get("isolate_per_account_context", True))
     _AUTO_SYNC_ACC_VOICES[0] = bool(cfg.get("auto_sync_account_voices", True))
-    proxied_cnt = sum(1 for a in active_flow_accs if (_apr is not None and _apr.get_account_proxy(a.get("profile_name") or "") is not None))
+    proxied_cnt = sum(1 for a in active_flow_accs if (_apr is not None and _apr.is_proxy_required(a.get("profile_name") or "")))
     THUMB_FUTURES_BY_KEY.clear()
 
     print(
@@ -1471,29 +1519,141 @@ def main():
     ffmpeg_pool = concurrent.futures.ThreadPoolExecutor(max_workers=FFMPEG_WORKERS)
     poll_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(48, MAX_INFLIGHT + UPSCALE_DL_WORKERS + 8))
     thumb_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(2, min(4, len(active_flow_accs))))
-    vids_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(4, min(24, MAX_INFLIGHT)))
+    vids_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(8, min(28, MAX_INFLIGHT + 6)))
     vids_rr_box = [0]
     thumb_rr_box = [0]
     acc_last_submit_ts = {}
 
+    def _resolve_local_char_sheet_abs(base_char_key: str) -> str:
+        bc = str(base_char_key or "nv1").strip().lower()
+        chars_dir = os.path.join(WS_DIR, "flow_final_pipeline", "characters")
+        try:
+            import character_library_manager as _clm_ref
+            if hasattr(_clm_ref, "resolve_character_sheet_path"):
+                cand = _clm_ref.resolve_character_sheet_path(bc, fallback_assets_dir=chars_dir)
+                if cand and os.path.isfile(cand):
+                    return cand
+        except Exception:
+            pass
+        for ext in ("jpg", "png", "jpeg", "webp"):
+            p = os.path.join(chars_dir, f"{bc}_ref.{ext}")
+            if os.path.isfile(p) and os.path.getsize(p) > 5000:
+                return p
+        return ""
+
+    def _run_vids_ref_image_task(task_item: dict):
+        out_file = task_item["out_file"]
+        ref_imgs_list = []
+        if not task_item.get("pov_only"):
+            char_p = _resolve_local_char_sheet_abs(task_item.get("base_char") or "nv1")
+            if char_p and os.path.isfile(char_p):
+                ref_imgs_list.append(char_p)
+        prod_p = task_item.get("primary_prod_img") or ""
+        if prod_p and os.path.isfile(prod_p):
+            ref_imgs_list.append(prod_p)
+        raw_prompt = str(task_item.get("prompt_str") or "").strip()
+        if len(ref_imgs_list) >= 2:
+            full_prompt = (
+                "Reference Image 1 is the exact character identity reference (preserve 100% identical face, age, hairline, and skin texture). "
+                "Reference Image 2 is the exact product package reference (preserve 100% identical bottle/box/tube shape, colors, logo, and Vietnamese label text at true handheld size). "
+                + raw_prompt
+            )
+        elif len(ref_imgs_list) == 1:
+            full_prompt = (
+                "Use Reference Image 1 accurately with 100% faithful geometry, colors, and details. " + raw_prompt
+            )
+        else:
+            full_prompt = raw_prompt
+        meta_ref = {
+            "prompt": full_prompt,
+            "reference_images": ref_imgs_list,
+            "aspect_ratio": "9:16",
+            "image_size": "1024x1536",
+        }
+        ok_im, lbl_im, err_im = False, "", "CLIProxy image engine unavailable"
+        if _esm is not None:
+            for _im_try in range(2):
+                ok_im, lbl_im, err_im = _esm._render_image_via_cliproxy_chat(
+                    meta_ref, out_file, model_name="gemini-3.1-flash-image"
+                )
+                if ok_im and os.path.isfile(out_file) and os.path.getsize(out_file) >= 10000:
+                    break
+                if "429" in str(err_im or "") or "cooldown" in str(err_im or "").lower():
+                    break
+                time.sleep(2.0)
+            if not ok_im:
+                meta_fb = dict(meta_ref, image_model="gpt-image-2.5")
+                ok_im, lbl_im, err_im = _esm._render_thumbnail_via_chatgpt(meta_fb, out_file)
+            if not ok_im or not os.path.isfile(out_file) or os.path.getsize(out_file) < 10000:
+                vkey_fb = str(task_item.get("v_key") or "nv8_v1")
+                flow_meta_fb = {
+                    "pid": str(task_item.get("pid") or "ref"),
+                    "vkey": vkey_fb,
+                    "char_v": vkey_fb,
+                    "prompt": full_prompt,
+                    "reference_images": ref_imgs_list,
+                    "allowed_profile_names": [a["profile_name"] for a in active_flow_accs] or [PROF_NAME],
+                }
+                fb_out = _esm._render_thumbnails_via_google_flow_batch([{"meta": flow_meta_fb, "out_thumb_proj": out_file}])
+                ok_im, lbl_im, err_im = fb_out.get(vkey_fb, (False, "", "Flow ref fallback failed"))
+        if not ok_im or not os.path.isfile(out_file) or os.path.getsize(out_file) < 10000:
+            return {"ok": False, "error": err_im or "Ref image generation failed"}
+        _, sz_2k = _local_upscale_2k_fallback(out_file)
+        pid_r = task_item["pid"]
+        v_key_r = task_item["v_key"]
+        if pid_r in prod_meta:
+            pdir_r, _, st_r, refs_r = prod_meta[pid_r]
+            rel_n = task_item.get("ref_img_rel") or os.path.basename(out_file)
+            with STATE_LOCK:
+                st_r.setdefault("uploaded_refs", {})[rel_n] = "vids_local_2k"
+                refs_r.setdefault("variants", {})[v_key_r] = {
+                    "ref_image": rel_n,
+                    "ref_image_uuid": "vids_local_2k",
+                    "ref_image_path": out_file,
+                    "style": task_item.get("style", ""),
+                    "owner_account": "google_vids",
+                    "owner_project_id": "",
+                }
+            save_prod_state(pdir_r, st_r, refs_r)
+        return {"ok": True, "bytes": sz_2k or os.path.getsize(out_file), "label": lbl_im}
+
     def _run_google_vids_scene_task(task_item: dict, prof_name: str, fb_profs: list, model_name: str):
         import google_vids_client as _gvc
         client = _gvc.get_google_vids_client()
-        imgs = [p for p in [task_item.get("ref_img_abs"), task_item.get("primary_prod_img")] if p and os.path.isfile(p)]
-        if task_item.get("sc", {}).get("storyboard_only") and imgs:
-            imgs = imgs[:1]
+        use_i2v = bool(
+            task_item.get("use_first_frame_i2v")
+            or (task_item.get("sc") or {}).get("use_first_frame_i2v")
+            or (task_item.get("sc") or {}).get("storyboard_only")
+        )
+        ref_p = task_item.get("ref_img_abs") or ""
+        if use_i2v and ref_p and os.path.isfile(ref_p):
+            imgs = [ref_p]
+            role_arg = "auto"
+        else:
+            imgs = [p for p in [ref_p, task_item.get("primary_prod_img")] if p and os.path.isfile(p)]
+            role_arg = "product"
+        extra_vids_fb = list(fb_profs or [])
+        if multi_acc_enabled and len(active_flow_accs) > 1:
+            allowed_vids_set = {a["profile_name"] for a in active_flow_accs}
+            try:
+                for va in _gvc.list_available_vids_accounts():
+                    vp = str(va.get("profile_name") or "").strip()
+                    if va.get("ready_for_vids") and vp and vp in allowed_vids_set and vp != prof_name and vp not in extra_vids_fb:
+                        extra_vids_fb.append(vp)
+            except Exception:
+                pass
         dur = int(task_item.get("scene_duration_sec") or (task_item.get("sc") or {}).get("duration_sec") or 10)
         return client.generate_video(
             out_mp4=task_item["out_mp4"],
             prompt=str((task_item.get("sc") or {}).get("prompt") or ""),
             image_paths=imgs,
             profile_name=prof_name,
-            fallback_profiles=fb_profs,
+            fallback_profiles=extra_vids_fb,
             model=model_name,
             aspect_ratio="9:16",
             resolution="1080p",
             duration_sec=dur,
-            ingredient_role="product",
+            ingredient_role=role_arg,
             max_retries=2,
         )
     ffmpeg_futures = []
@@ -1554,6 +1714,7 @@ def main():
                 pass
 
     initial_ffmpeg_checks = []
+    _hybrid_var_counter = [0]
 
     def _enqueue_single_product(pid: str, re_enqueue_existing: bool = False):
         pdir = os.path.join(PROJECTS_DIR, pid)
@@ -1637,7 +1798,19 @@ def main():
             ref_uuid = var_entry.get("ref_image_uuid") or state.get("uploaded_refs", {}).get(ref_img_rel)
             ref_owner_acc = str(var_entry.get("owner_account") or "").strip()
             ref_owner_proj = str(var_entry.get("owner_project_id") or "").strip()
-            has_unique_ref = bool(ref_uuid and os.path.exists(ref_img_abs) and os.path.getsize(ref_img_abs) > 10000)
+            _hybrid_slot = _hybrid_var_counter[0]
+            _use_vids_ratio = (_hybrid_slot % 5 in (0, 2)) if len(active_flow_accs) <= 1 else (_hybrid_slot % 2 == 0)
+            use_vids_this_var = (VIDEO_PROVIDER == "google_vids") or (
+                VIDEO_PROVIDER == "hybrid" and (_use_vids_ratio or ref_uuid == "vids_local_2k")
+            )
+            _hybrid_var_counter[0] += 1
+            has_unique_ref = bool(
+                os.path.exists(ref_img_abs)
+                and os.path.getsize(ref_img_abs) > 10000
+                and (ref_uuid or use_vids_this_var)
+            )
+            if has_unique_ref and VIDEO_PROVIDER == "google_vids" and not ref_uuid:
+                ref_uuid = "vids_local_2k"
 
             scenes = v_info["scenes"]
             char_v_code = v_info.get("char_v") or get_final_video_filename(pid, v_key).replace(f"{pid}_", "").replace(".mp4", "")
@@ -1652,7 +1825,12 @@ def main():
             if has_unique_ref:
                 state["uploaded_refs"][ref_img_rel] = ref_uuid
                 save_prod_state(pdir, state, refs_state)
-                needs_2k_upgrade = not is_ref_image_2k(ref_img_abs)
+                if VIDEO_PROVIDER == "google_vids" or use_vids_this_var or ref_uuid == "vids_local_2k":
+                    if not is_ref_image_2k(ref_img_abs):
+                        _local_upscale_2k_fallback(ref_img_abs)
+                    needs_2k_upgrade = False
+                else:
+                    needs_2k_upgrade = not is_ref_image_2k(ref_img_abs)
                 if needs_2k_upgrade and not _is_task_already_scheduled(f"{pid}_{v_key}_2k"):
                     with QUEUE_LOCK:
                         pending_queue.append({
@@ -1715,6 +1893,8 @@ def main():
                             "prod_uuids": prod_uuids,
                             "prompt_str": v_info["ref_image_prompt"],
                             "ref_img_rel": ref_img_rel,
+                            "_force_vids_mode": bool(VIDEO_PROVIDER == "google_vids"),
+                            "_hybrid_vids_scenes": bool(use_vids_this_var),
                             "out_file": ref_img_abs,
                             "out_thumb_proj": out_thumb_proj,
                             "need_thumb": need_thumb,
@@ -1795,6 +1975,7 @@ def main():
                     "submitted_at": 0 if has_720p_tmp_resume else (time.time() if can_resume_inflight else 0),
                     "_resumed_from_state": can_resume_inflight,
                     "_need_ref_reupload": stale_single_ref,
+                    "_force_vids_mode": bool(use_vids_this_var and not can_resume_inflight and not has_720p_tmp_resume),
                 }
                 with QUEUE_LOCK:
                     if has_720p_tmp_resume:
@@ -1832,12 +2013,13 @@ def main():
     safe_sync_ui()
 
     import socket
+    _net_host = "docs.google.com" if VIDEO_PROVIDER == "google_vids" else "flow.google.com"
     try:
-        with socket.create_connection(("flow.google.com", 443), timeout=3.0):
+        with socket.create_connection((_net_host, 443), timeout=3.0):
             pass
     except OSError as net_err:
-        write_pipeline_heartbeat(f"❌ Lỗi kết nối mạng tới flow.google.com: {net_err}", is_running=False)
-        raise RuntimeError(f"Network access to flow.google.com:443 is required before launching Chrome profile: {net_err}")
+        write_pipeline_heartbeat(f"❌ Lỗi kết nối mạng tới {_net_host}: {net_err}", is_running=False)
+        raise RuntimeError(f"Network access to {_net_host}:443 is required: {net_err}")
 
     def _cookies_to_flow_header(clist):
         # Giữ cookie của google.com / flow.google.com để tránh xung đột CookieMismatch từ .youtube.com / .google.com.vn
@@ -1860,7 +2042,8 @@ def main():
     _ACC_COOKIE_MAP.clear()
     _ACC_PAGE_LOCKS.clear()
     _allow_ext_tier1 = (
-        not _ISOLATE_PER_ACC_CTX[0]
+        VIDEO_PROVIDER != "google_vids"
+        and not _ISOLATE_PER_ACC_CTX[0]
         and proxied_cnt == 0
         and os.environ.get("USE_FLOW_EXTENSION_TIER1", "").strip() != "0"
     )
@@ -1899,6 +2082,20 @@ def main():
             self._th = threading.Thread(target=self._worker, name="MTPlaywrightOwner", daemon=True)
 
         def _worker(self):
+            if VIDEO_PROVIDER == "google_vids":
+                self.pw = None
+                self.is_shim = True
+                self._ready.set()
+                while True:
+                    item = self._q.get()
+                    if item is None:
+                        break
+                    fn_call, a_call, kw_call, fut_call = item
+                    try:
+                        fut_call.set_result(fn_call(*a_call, **kw_call))
+                    except Exception as exc_pw:
+                        fut_call.set_exception(exc_pw)
+                return
             try:
                 _pw_mod_name = str(getattr(sync_playwright, "__module__", "") or "")
                 _pw_ctx_mgr = (
@@ -2006,7 +2203,7 @@ def main():
         _offscreen_window = (not _show_browser and not _headless_mode)
 
         raw_cookies = []
-        if len(saved_cookies) < 5 and not account_cookie_pool and not gfa._is_chrome_profile_open(profile_dir):
+        if VIDEO_PROVIDER != "google_vids" and len(saved_cookies) < 5 and not account_cookie_pool and not gfa._is_chrome_profile_open(profile_dir):
             try:
                 p_args = ["--disable-blink-features=AutomationControlled", "--window-size=1280,800", "--mute-audio"]
                 p_ctx = pw.chromium.launch_persistent_context(
@@ -2087,6 +2284,31 @@ def main():
         _acc_last_reopen_ts = {}
         consec_tmt_global = [0]
         quota_exhausted_accounts = set()
+        paid_flow_exhausted_accounts = set()
+        zero_credit_low_prio_accounts = set()
+        vids_quota_exhausted_box = [VIDEO_PROVIDER == "google_flow"]
+        try:
+            _vt_path = os.path.join(WS_DIR, "data", "vids_quota_telemetry.json")
+            if os.path.isfile(_vt_path):
+                _vt_map = json.load(open(_vt_path, encoding="utf-8"))
+                if all(int((_vt_map.get(a["profile_name"]) or {}).get("remaining", 100) or 0) <= 10 for a in account_cookie_pool):
+                    vids_quota_exhausted_box[0] = True
+        except Exception:
+            pass
+        auto_zero_credit_low_prio = str(
+            os.environ.get("FLOW_ZERO_CREDIT_LOW_PRIO", cfg.get("zero_credit_low_priority_fallback", "1"))
+        ).strip().lower() not in ("0", "false", "no", "off")
+        if auto_zero_credit_low_prio and (VIDEO_PROVIDER != "hybrid" or vids_quota_exhausted_box[0]):
+            for _ai in active_flow_accs:
+                _ap = str(_ai.get("profile_name") or "").strip()
+                _acr = _ai.get("credits")
+                if _ap and isinstance(_acr, int) and 0 <= _acr < 15:
+                    paid_flow_exhausted_accounts.add(_ap)
+                    zero_credit_low_prio_accounts.add(_ap)
+                    print(
+                        f"🆓 [TK:{_ap}] Khởi động ở mức {_acr} credit (< 15) -> kích hoạt sẵn `Veo 3.1 - Lite [Lower Priority]` (0 credit)!",
+                        flush=True,
+                    )
         acct_quota_hits = {}
 
         def _mark_acc_healthy(p_name: str):
@@ -2913,10 +3135,12 @@ def main():
                 except Exception:
                     pass
 
-        needs_chrome_on_start = bool(inflight_tasks) or any(
-            t.get("type") in ("ref_img", "upsample_ref_2k", "upsample_1080p")
-            or (t.get("type") == "vid_scene" and VIDEO_PROVIDER != "google_vids")
-            for t in pending_queue
+        needs_chrome_on_start = (VIDEO_PROVIDER not in ("google_vids", "hybrid")) and (
+            bool(inflight_tasks)
+            or any(
+                t.get("type") in ("ref_img", "upsample_ref_2k", "upsample_1080p", "vid_scene")
+                for t in pending_queue
+            )
         )
         if needs_chrome_on_start:
             first_pid = next((t.get("project_id") for t in pending_queue if t.get("project_id")), _resolve_default_flow_pid(primary_prof_name))
@@ -3011,8 +3235,20 @@ def main():
                             acc_cmap[(eff_project_id, base_char)] = cached_u
                             return cached_u
                 chars_dir = os.path.join(WS_DIR, "flow_final_pipeline", "characters")
-                for ext in ("jpg", "png", "jpeg"):
-                    cand_p = os.path.join(chars_dir, f"{base_char}_ref.{ext}")
+                is_health_tpl = False
+                if pid in prod_meta:
+                    try:
+                        _p_tpl = str(prod_meta[pid][1].get("template_id") or "").strip().lower()
+                        is_health_tpl = (_p_tpl == "suc_khoe_tpcn")
+                    except Exception:
+                        is_health_tpl = False
+                cand_names = (
+                    [f"{base_char}_health_face.jpg", f"{base_char}_ref.jpg", f"{base_char}_ref.png", f"{base_char}_ref.jpeg"]
+                    if is_health_tpl
+                    else [f"{base_char}_ref.jpg", f"{base_char}_ref.png", f"{base_char}_ref.jpeg"]
+                )
+                for _cn in cand_names:
+                    cand_p = os.path.join(chars_dir, _cn)
                     if os.path.isfile(cand_p) and os.path.getsize(cand_p) > 5000:
                         print(f"📤 [{pid} | {base_char.upper()} | {cur_acc}] Uploading character reference photo {os.path.basename(cand_p)}...", flush=True)
                         ok_c, c_uid, err_c = upload_single_product_ref_in_page(
@@ -3147,6 +3383,18 @@ def main():
                     if (any_th_cooling or consec_tmt_global[0] > 0)
                     else [p for p in avail_th_profs if not _is_prof_cooling(p, now_q) and int(rate_limit_streak.get(p, 0) or 0) == 0]
                 )
+                active_vids_ref_cnt = sum(
+                    1 for tk in inflight_tasks.values() if tk.get("stage") == "vids_ref_2k"
+                )
+                active_vids_vid_cnt = sum(
+                    1 for tk in inflight_tasks.values() if tk.get("stage") == "vids_1080p"
+                )
+                vids_cap = (
+                    (3 if len(account_cookie_pool) <= 1 else 6)
+                    if VIDEO_PROVIDER == "hybrid"
+                    else max(3, min(10, int(MAX_INFLIGHT or 8)))
+                )
+                vids_ref_cap = min(4, max(2, vids_cap // 2))
                 for q_it in pending_queue:
                     q_type = q_it.get("type")
                     if float(q_it.get("next_retry_at", 0.0) or 0.0) > now_q:
@@ -3160,9 +3408,21 @@ def main():
                             keep_q.append(q_it)
                             continue
                         dispatched.append(("thumb", q_it, list(healthy_th_profs)))
-                    elif q_type == "vid_scene" and VIDEO_PROVIDER == "google_vids":
+                    elif q_type == "ref_img" and (VIDEO_PROVIDER == "google_vids" or q_it.get("_force_vids_mode")):
                         if quota_all_exhausted[0]:
                             continue
+                        if active_vids_ref_cnt >= vids_ref_cap:
+                            keep_q.append(q_it)
+                            continue
+                        active_vids_ref_cnt += 1
+                        dispatched.append(("vids_ref", q_it, None))
+                    elif q_type == "vid_scene" and (VIDEO_PROVIDER == "google_vids" or q_it.get("_force_vids_mode")):
+                        if quota_all_exhausted[0]:
+                            continue
+                        if active_vids_vid_cnt >= vids_cap:
+                            keep_q.append(q_it)
+                            continue
+                        active_vids_vid_cnt += 1
                         dispatched.append(("vids", q_it, None))
                     else:
                         keep_q.append(q_it)
@@ -3181,11 +3441,44 @@ def main():
                     with STATE_LOCK:
                         THUMB_FUTURES_BY_KEY[(pid_d, v_k)] = thumb_pool.submit(_execute_thumb_job, pid_d, v_k, pref_th)
                     write_pipeline_heartbeat(f"🖼️ Thumbnail AI đang tạo song song: {pid_d} / {v_k} ({pref_th})", is_running=True)
+                elif kind_d == "vids_ref":
+                    v_k = t_it["v_key"]
+                    t_it["stage"] = "vids_ref_2k"
+                    t_it["submitted_at"] = time.time()
+                    t_it["account_name"] = "cliproxy_2k"
+                    t_it["_vids_ref_future"] = vids_pool.submit(_run_vids_ref_image_task, t_it)
+                    with QUEUE_LOCK:
+                        inflight_tasks[t_it["key"]] = t_it
+                    print(
+                        f"🖼️ [{pid_d} | {v_k.upper()}] Dispatched 2K Reference Image (Nano Banana / CLIProxy) cho luồng Google Vids!",
+                        flush=True,
+                    )
+                    write_pipeline_heartbeat(
+                        f"🖼️ [{pid_d} | {v_k.upper()}] Đang tạo Ảnh Ref 2K chuẩn bị render Google Vids...",
+                        is_running=True,
+                    )
                 elif kind_d == "vids":
+                    if not isinstance(t_it.get("sc"), dict):
+                        t_it["type"] = "ref_img"
+                        t_it["stage"] = None
+                        with QUEUE_LOCK:
+                            pending_queue.append(t_it)
+                        continue
                     sc_id_v = t_it["sc"]["id"]
-                    chosen_prof = active_flow_accs[vids_rr_box[0] % len(active_flow_accs)]["profile_name"]
-                    vids_rr_box[0] += 1
-                    fb_profs = [a["profile_name"] for a in active_flow_accs if a["profile_name"] != chosen_prof]
+                    with QUEUE_LOCK:
+                        cand_v_accs = [
+                            a["profile_name"] for a in active_flow_accs
+                            if a["profile_name"] not in quota_exhausted_accounts
+                        ] or [a["profile_name"] for a in active_flow_accs]
+                        per_acc_load = {
+                            pn: sum(1 for tk in inflight_tasks.values() if tk.get("stage") == "vids_1080p" and tk.get("account_name") == pn)
+                            for pn in cand_v_accs
+                        }
+                        rr_off = vids_rr_box[0]
+                        vids_rr_box[0] += 1
+                        ordered_cand = [cand_v_accs[(rr_off + i) % len(cand_v_accs)] for i in range(len(cand_v_accs))]
+                        chosen_prof = min(ordered_cand, key=lambda pn: per_acc_load.get(pn, 0))
+                        fb_profs = [pn for pn in ordered_cand if pn != chosen_prof]
                     t_it["stage"] = "vids_1080p"
                     t_it["submitted_at"] = time.time()
                     t_it["account_name"] = chosen_prof
@@ -3326,7 +3619,10 @@ def main():
 
                 for idx_q, q_it in enumerate(pending_queue):
                     q_type = q_it.get("type")
-                    if q_type == "thumb_img" or (q_type == "vid_scene" and VIDEO_PROVIDER == "google_vids"):
+                    if (
+                        q_type == "thumb_img"
+                        or (q_type in ("vid_scene", "ref_img") and (VIDEO_PROVIDER == "google_vids" or q_it.get("_force_vids_mode")))
+                    ):
                         continue
                     if q_type == "vid_scene" and (q_it.get("pid"), q_it.get("v_key")) in pending_2k_variants:
                         continue
@@ -3373,15 +3669,15 @@ def main():
                         and owner_q in active_worker_profiles
                         and not _is_prof_cooling(owner_q, now_q)
                     )
-                    is_affinity = (
+                    is_ready_vid_scene = (
                         q_type == "vid_scene"
-                        and (
-                            (prof_name, q_it.get("pid"), q_it.get("v_key")) in acc_variant_uploads
-                            or owner_q == prof_name
-                        )
+                        and (allow_turbo_shard or not owned_by_healthy_other)
                     )
-                    if is_affinity and vk_pair not in busy_other_variants and vk_pair not in busy_same_acc_unready:
-                        if tier1_idx is None:
+                    if is_ready_vid_scene and vk_pair not in busy_other_variants and vk_pair not in busy_same_acc_unready:
+                        if tier1_idx is None or (
+                            (prof_name, q_it.get("pid"), q_it.get("v_key")) in acc_variant_uploads
+                            and (prof_name, pending_queue[tier1_idx].get("pid"), pending_queue[tier1_idx].get("v_key")) not in acc_variant_uploads
+                        ):
                             tier1_idx = idx_q
                     elif (allow_turbo_shard or not owned_by_healthy_other) and vk_pair not in busy_other_variants and vk_pair not in busy_same_acc_unready:
                         if tier2_idx is None:
@@ -3524,6 +3820,9 @@ def main():
                                 pdir=pdir,
                                 flow_video_model=FLOW_VIDEO_MODEL,
                             )
+                            if t.get("_hybrid_vids_scenes"):
+                                for _nst in new_scene_tasks:
+                                    _nst["_force_vids_mode"] = True
                             if not ok_u2k and new_scene_tasks:
                                 new_scene_tasks[0]["_need_ref_reupload"] = True
                             with QUEUE_LOCK:
@@ -3549,8 +3848,11 @@ def main():
                         pg=pg, wiz=wiz, cur_acc=prof_name, force_reupload=need_reup_ref,
                     )
                     if not u_id:
-                        _schedule_mt_retry(t, "upload_prod_ref_failed", max_retries_cap=10, front=True)
-                        _handle_task_failure_switch(t["project_id"], prof_name, "upload_prod_ref_failed")
+                        print(f"🌐 [{pid} | {v_key} REF | {prof_name}] Upload ảnh lên Flow lỗi -> tự động chuyển sang Google Vids + CLIProxy 2K!", flush=True)
+                        t["_force_vids_mode"] = True
+                        t["next_retry_at"] = 0.0
+                        with QUEUE_LOCK:
+                            pending_queue.insert(0, t)
                         return
                     eff_char_id_acc = t.get("char_id") or ""
                     if eff_char_id_acc:
@@ -3610,9 +3912,18 @@ def main():
                                 fresh_prod_uploads.discard((prof_name, dedup_evict_k))
                             save_prod_state(pdir, state, refs_state)
                             print(f"🧹 [{pid} | {v_key} REF | {prof_name}] Evicted stale char/prod UUIDs after {err_sub_s[:60]} -> will re-upload cleanly", flush=True)
-                        print(f"⚠️ [{pid} | {v_key} REF | {prof_name}] ogiZ0b submit failed ({err_sub}) (retry {t['retries'] + 1}/12)...", flush=True)
-                        _schedule_mt_retry(t, err_sub, max_retries_cap=12, front=True)
-                        _handle_task_failure_switch(t["project_id"], prof_name, err_sub)
+                        if int(t.get("retries", 0) or 0) < 3 and len(account_cookie_pool) > 1:
+                            t.pop("preferred_account", None)
+                            print(f"🔁 [{pid} | {v_key} REF | {prof_name}] ogiZ0b submit failed ({err_sub}) -> đổi sang tài khoản Flow khác ({t.get('retries', 0) + 1}/3)!", flush=True)
+                            _schedule_mt_retry(t, err_sub, max_retries_cap=6, front=True)
+                            _handle_task_failure_switch(t["project_id"], prof_name, err_sub)
+                            return
+                        print(f"⚠️ [{pid} | {v_key} REF | {prof_name}] ogiZ0b submit failed ({err_sub}) -> tự động chuyển sang Google Vids + Flow 2K!", flush=True)
+                        t["_force_vids_mode"] = True
+                        t["next_retry_at"] = 0.0
+                        with QUEUE_LOCK:
+                            pending_queue.insert(0, t)
+                        return
 
                 elif t_type == "upsample_1080p":
                     sc_id = t["sc"]["id"]
@@ -3684,7 +3995,6 @@ def main():
                         has_local_720p = os.path.exists(t["out_mp4"] + ".720p.tmp") and os.path.getsize(t["out_mp4"] + ".720p.tmp") > 50000
                         single_acc_up_throttled = (
                             has_local_720p
-                            and len(account_cookie_pool) <= 1
                             and _classify_mt_err(err) in ("captcha_score", "rate_limit")
                             and int(t.get("retries", 0) or 0) >= 2
                         )
@@ -3805,6 +4115,9 @@ def main():
 
                     t["project_id"] = eff_proj_id
                     t["worker_profile"] = prof_name
+                    with QUEUE_LOCK:
+                        if prof_name in zero_credit_low_prio_accounts:
+                            t["_zero_credit_low_priority"] = True
                     ok, ret_uuid, err = submit_scene_in_page(pg, wiz, t)
                     if ok and ret_uuid:
                         t["media_uuid"] = ret_uuid
@@ -3818,27 +4131,102 @@ def main():
                         with STATE_LOCK:
                             state["scene_uuids"][sc_id] = ret_uuid
                             state.setdefault("scene_accounts", {})[sc_id] = prof_name
+                            state.setdefault("scene_providers", {})[sc_id] = (
+                                "google_flow_lite_0cr" if t.get("_zero_credit_low_priority") else "google_flow"
+                            )
                         save_prod_state(pdir, state)
                         with QUEUE_LOCK:
                             inflight_tasks[t["key"]] = t
                             live_cr = t.get("_last_credits_left")
-                            if isinstance(live_cr, int) and 0 <= live_cr < 50:
-                                quota_exhausted_accounts.add(prof_name)
-                                print(f"⛔ [TK:{prof_name}] Credit còn {live_cr} (<50) -> tự động chuyển sang chế độ 0-credit (chỉ upscale) và nhường cảnh mới cho TK khác.", flush=True)
-                                avail_rem = [a["profile_name"] for a in account_cookie_pool if a["profile_name"] not in quota_exhausted_accounts]
-                                if not avail_rem:
+                            if (
+                                isinstance(live_cr, int)
+                                and 0 <= live_cr < 15
+                                and prof_name not in zero_credit_low_prio_accounts
+                            ):
+                                paid_flow_exhausted_accounts.add(prof_name)
+                                avail_rem = [
+                                    a["profile_name"]
+                                    for a in account_cookie_pool
+                                    if a["profile_name"] not in quota_exhausted_accounts
+                                    and a["profile_name"] not in paid_flow_exhausted_accounts
+                                ]
+                                if avail_rem:
+                                    quota_exhausted_accounts.add(prof_name)
+                                    print(f"⛔ [TK:{prof_name}] Hết credit có phí ({live_cr} < 15) -> nhường cảnh mới cho TK còn credit trước.", flush=True)
+                                elif VIDEO_PROVIDER == "hybrid" and not vids_quota_exhausted_box[0]:
+                                    quota_exhausted_accounts.add(prof_name)
+                                    for _q_rem in pending_queue:
+                                        if _q_rem.get("type") in ("ref_img", "vid_scene"):
+                                            _q_rem["_force_vids_mode"] = True
+                                    print(f"🌐 [TK:{prof_name}] Đã dùng cạn credit Google Flow ({live_cr}) -> vét nốt quota có phí trên Google Vids trước khi bật 0-credit!", flush=True)
+                                elif auto_zero_credit_low_prio:
+                                    for _p_ex in list(paid_flow_exhausted_accounts) or [prof_name]:
+                                        quota_exhausted_accounts.discard(_p_ex)
+                                        zero_credit_low_prio_accounts.add(_p_ex)
+                                    for _q_rem in pending_queue:
+                                        if _q_rem.get("type") in ("ref_img", "vid_scene"):
+                                            _q_rem["_force_vids_mode"] = False
+                                        if _q_rem.get("type") == "vid_scene":
+                                            _q_rem["_zero_credit_low_priority"] = True
+                                    print(f"🆓 [TK:{prof_name}] Đã dùng cạn sạch credit có phí -> tự động chuyển sang model `Veo 3.1 - Lite [Lower Priority]` (0 credit)!", flush=True)
+                                else:
+                                    quota_exhausted_accounts.add(prof_name)
                                     quota_all_exhausted[0] = True
                                     pending_queue[:] = [q for q in pending_queue if q.get("type") in ("upsample_1080p", "upsample_ref_2k")]
                         _clear_task_scene_error(t)
                         _mark_acc_healthy(prof_name)
-                        write_pipeline_heartbeat(f"🚀 [{pid} | {sc_id}] Đã gửi render cảnh 10s ({prof_name})", is_running=True)
+                        mode_lbl = "0-Credit Veo 3.1 Lite LowPrio" if t.get("_zero_credit_low_priority") else "10s"
+                        write_pipeline_heartbeat(f"🚀 [{pid} | {sc_id}] Đã gửi render cảnh {mode_lbl} ({prof_name})", is_running=True)
                     else:
-                        print(f"⚠️ [{pid} | {sc_id} | {prof_name}] Submit failed ({err}) (retry {t['retries'] + 1}/12)...", flush=True)
-                        _schedule_mt_retry(t, err, max_retries_cap=12, front=True)
-                        _handle_task_failure_switch(t["project_id"], prof_name, err)
+                        err_up_sub = str(err or "").upper()
+                        is_out_of_cr = any(
+                            k in err_up_sub
+                            for k in (
+                                "INSUFFICIENT_CREDITS",
+                                "OUT_OF_CREDITS",
+                                "NOT_ENOUGH_CREDITS",
+                                "CREDITS",
+                                "PUBLIC_ERROR_USER_QUOTA",
+                            )
+                        )
+                        if is_out_of_cr and prof_name not in zero_credit_low_prio_accounts:
+                            with QUEUE_LOCK:
+                                paid_flow_exhausted_accounts.add(prof_name)
+                                if VIDEO_PROVIDER == "hybrid" and not vids_quota_exhausted_box[0]:
+                                    quota_exhausted_accounts.add(prof_name)
+                                    t["_force_vids_mode"] = True
+                                    t["next_retry_at"] = 0.0
+                                    pending_queue.insert(0, t)
+                                    print(f"🌐 [{pid} | {sc_id} | {prof_name}] Hết credit Flow -> chuyển sang Google Vids vét nốt quota có phí!", flush=True)
+                                    return
+                                elif auto_zero_credit_low_prio:
+                                    quota_exhausted_accounts.discard(prof_name)
+                                    zero_credit_low_prio_accounts.add(prof_name)
+                                    t["_force_vids_mode"] = False
+                                    t["_zero_credit_low_priority"] = True
+                                    t["next_retry_at"] = 0.0
+                                    pending_queue.insert(0, t)
+                                    print(f"🆓 [{pid} | {sc_id} | {prof_name}] Hết sạch credit có phí -> tự động chuyển ngay sang `Veo 3.1 - Lite [Lower Priority]` (0 credit)!", flush=True)
+                                    return
+                        if VIDEO_PROVIDER in ("google_vids", "hybrid") and not vids_quota_exhausted_box[0] and not t.get("_zero_credit_low_priority"):
+                            print(f"⚠️ [{pid} | {sc_id} | {prof_name}] Flow submit failed ({err}) -> tự động chuyển cảnh này sang Google Vids 1080p!", flush=True)
+                            t["_force_vids_mode"] = True
+                            t["next_retry_at"] = 0.0
+                            with QUEUE_LOCK:
+                                pending_queue.insert(0, t)
+                            return
+                        _schedule_mt_retry(t, str(err), max_retries_cap=12, front=False)
+                        return
             except Exception as exc_t:
                 print(f"⚠️ [{pid} | {t.get('key')} | {prof_name}] Submit worker exception: {exc_t}", flush=True)
-                _schedule_mt_retry(t, str(exc_t), max_retries_cap=12, front=False)
+                if t_type in ("ref_img", "vid_scene") and VIDEO_PROVIDER in ("google_vids", "hybrid") and not vids_quota_exhausted_box[0]:
+                    print(f"🌐 [{pid} | {t.get('key')}] Tự động chuyển sang Google Vids sau lỗi kết nối Flow!", flush=True)
+                    t["_force_vids_mode"] = True
+                    t["next_retry_at"] = 0.0
+                    with QUEUE_LOCK:
+                        pending_queue.insert(0, t)
+                else:
+                    _schedule_mt_retry(t, str(exc_t), max_retries_cap=12, front=False)
                 _mark_unhealthy(prof_name, str(exc_t), cooldown_sec=12.0)
             finally:
                 with QUEUE_LOCK:
@@ -3892,7 +4280,9 @@ def main():
             (_wp, _sidx) for _sidx in range(workers_per_acc) for _wp in active_worker_profiles
         ]
         submit_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(worker_slot_pairs)))
-        submit_futures = [submit_pool.submit(_account_submit_worker, _wp, _sidx) for _wp, _sidx in worker_slot_pairs]
+        submit_futures = [] if VIDEO_PROVIDER == "google_vids" else [
+            submit_pool.submit(_account_submit_worker, _wp, _sidx) for _wp, _sidx in worker_slot_pairs
+        ]
         ffp_dir_coord = os.path.dirname(SCRIPTS_DIR)
         pending_pids_file = os.path.join(ffp_dir_coord, "pending_batch_pids.json")
         cancelled_pids_file = os.path.join(ffp_dir_coord, "cancelled_batch_pids.json")
@@ -4060,6 +4450,19 @@ def main():
             def _poll_inflight_item(tk):
                 if tk.get("stage") == "ref_img_poll":
                     return poll_ref_image_one(cookie_hdr_box[0], wiz_box[0], dl_headers_box[0], tk)
+                vrfut = tk.get("_vids_ref_future")
+                if vrfut is not None:
+                    if not vrfut.done():
+                        return "running_vids_ref", None
+                    try:
+                        vr_res = vrfut.result()
+                    except Exception as vrexc:
+                        print(f"⚠️ [VIDS-REF-ERR {tk.get('key')}] {vrexc}", flush=True)
+                        return "failed_vids_ref", None
+                    if vr_res and vr_res.get("ok"):
+                        return "ready_vids_ref_2k", vr_res.get("bytes") or os.path.getsize(tk["out_file"])
+                    print(f"⚠️ [VIDS-REF-FAIL {tk.get('key')}] {(vr_res or {}).get('error')}", flush=True)
+                    return "failed_vids_ref", None
                 vfut = tk.get("_vids_future")
                 if vfut is not None:
                     if not vfut.done():
@@ -4070,8 +4473,59 @@ def main():
                         print(f"⚠️ [VIDS-ERR {tk.get('key')}] {vexc}", flush=True)
                         return "failed_vids", None
                     if vres and vres.get("ok"):
+                        try:
+                            used_vp = str(vres.get("profile") or tk.get("account_name") or "").strip()
+                            tk["account_name"] = used_vp or tk.get("account_name")
+                            sc_id_done = (tk.get("sc") or {}).get("id") or ""
+                            pid_done = tk.get("pid")
+                            if pid_done in prod_meta and sc_id_done:
+                                pdir_d, _, st_d, _ = prod_meta[pid_done]
+                                with STATE_LOCK:
+                                    st_d.setdefault("scene_accounts", {})[sc_id_done] = used_vp
+                                    st_d.setdefault("scene_providers", {})[sc_id_done] = "google_vids"
+                                save_prod_state(pdir_d, st_d)
+                            q_tel = vres.get("quota") or {}
+                            if used_vp and q_tel:
+                                q_file = os.path.join(WS_DIR, "data", "vids_quota_telemetry.json")
+                                with STATE_LOCK:
+                                    q_map = json.load(open(q_file, encoding="utf-8")) if os.path.isfile(q_file) else {}
+                                    q_map[used_vp] = {**q_tel, "email": vres.get("email") or "", "updated_at": time.strftime("%H:%M:%S")}
+                                    os.makedirs(os.path.dirname(q_file), exist_ok=True)
+                                    with open(q_file, "w", encoding="utf-8") as qf:
+                                        json.dump(q_map, qf, ensure_ascii=False, indent=2)
+                                if q_tel.get("remaining") is not None and int(q_tel.get("remaining")) < 10:
+                                    with QUEUE_LOCK:
+                                        vids_quota_exhausted_box[0] = True
+                                        if paid_flow_exhausted_accounts and auto_zero_credit_low_prio:
+                                            for _p_ex in list(paid_flow_exhausted_accounts):
+                                                quota_exhausted_accounts.discard(_p_ex)
+                                                zero_credit_low_prio_accounts.add(_p_ex)
+                                            for _q_rem in pending_queue:
+                                                if _q_rem.get("type") in ("ref_img", "vid_scene"):
+                                                    _q_rem["_force_vids_mode"] = False
+                                                if _q_rem.get("type") == "vid_scene":
+                                                    _q_rem["_zero_credit_low_priority"] = True
+                                            print("🆓 [Google Vids] Đã dùng hết quota Vids -> tự động kích hoạt `Veo 3.1 - Lite [Lower Priority]` (0 credit) trên Google Flow!", flush=True)
+                        except Exception:
+                            pass
                         return "done", vres.get("bytes") or os.path.getsize(tk["out_mp4"])
-                    print(f"⚠️ [VIDS-FAIL {tk.get('key')}] {(vres or {}).get('error')}", flush=True)
+                    vids_err_s = str((vres or {}).get("error") or "")
+                    print(f"⚠️ [VIDS-FAIL {tk.get('key')}] {vids_err_s}", flush=True)
+                    if any(k in vids_err_s.upper() for k in ("429", "RESOURCE_EXHAUSTED", "QUOTA")):
+                        with QUEUE_LOCK:
+                            vids_quota_exhausted_box[0] = True
+                            tk["_force_vids_mode"] = False
+                            if paid_flow_exhausted_accounts and auto_zero_credit_low_prio:
+                                for _p_ex in list(paid_flow_exhausted_accounts):
+                                    quota_exhausted_accounts.discard(_p_ex)
+                                    zero_credit_low_prio_accounts.add(_p_ex)
+                                tk["_zero_credit_low_priority"] = True
+                                for _q_rem in pending_queue:
+                                    if _q_rem.get("type") in ("ref_img", "vid_scene"):
+                                        _q_rem["_force_vids_mode"] = False
+                                    if _q_rem.get("type") == "vid_scene":
+                                        _q_rem["_zero_credit_low_priority"] = True
+                                print("🆓 [Google Vids 429] Đã cạn sạch quota Google Vids -> tự động chuyển sang `Veo 3.1 - Lite [Lower Priority]` (0 credit) trên Google Flow!", flush=True)
                     return "failed_vids", None
                 tk_acc = str(tk.get("account_name") or tk.get("preferred_account") or primary_prof_name).strip()
                 st_acc = acc_contexts.get(tk_acc)
@@ -4108,7 +4562,35 @@ def main():
                     res_state, nbytes = f"rpc_err:{type(poll_exc).__name__}", None
 
                 elapsed = int(time.time() - t["submitted_at"])
-                if res_state == "ready_for_2k_ref":
+                if res_state == "ready_vids_ref_2k":
+                    _clear_task_scene_error(t)
+                    t.pop("_vids_ref_future", None)
+                    new_scene_tasks = _build_variant_followup_tasks(
+                        t,
+                        gen_uuid="vids_local_2k",
+                        u_id=None,
+                        eff_proj_id="",
+                        owner_acc="google_vids",
+                        pdir=pdir,
+                        flow_video_model=FLOW_VIDEO_MODEL,
+                    )
+                    if t.get("_force_vids_mode") and VIDEO_PROVIDER in ("google_vids", "hybrid") and not vids_quota_exhausted_box[0]:
+                        for _nst in new_scene_tasks:
+                            _nst["_force_vids_mode"] = True
+                    with QUEUE_LOCK:
+                        inflight_tasks.pop(t_key, None)
+                        pending_queue[:0] = new_scene_tasks
+                    print(
+                        f"🖼️ [{pid} | {v_key.upper()}] Ảnh Ref 2K ({(nbytes or 0)//1024} KB in {elapsed}s) hoàn tất -> xếp hàng {len(new_scene_tasks)} cảnh 1080p Google Vids!",
+                        flush=True,
+                    )
+                    write_pipeline_heartbeat(
+                        f"🖼️ [{pid} | {v_key.upper()}] Đã xong Ảnh Ref 2K -> bắt đầu tạo {len(new_scene_tasks)} cảnh 1080p Google Vids!",
+                        is_running=True,
+                    )
+                    safe_sync_ui()
+
+                elif res_state == "ready_for_2k_ref":
                     _clear_task_scene_error(t)
                     print(f"🖼️ [{pid} | {v_key.upper()}] Base Ref ready ({nbytes//1024} KB in {elapsed}s) -> queueing 2K SPrCad...", flush=True)
                     t["type"] = "upsample_ref_2k"
@@ -4162,6 +4644,14 @@ def main():
                     with QUEUE_LOCK:
                         inflight_tasks.pop(t_key, None)
                     t.pop("_vids_future", None)
+                    t.pop("_vids_ref_future", None)
+                    if res_state == "failed_vids_ref" or t.get("stage") == "vids_ref_2k" or t.get("type") == "ref_img":
+                        t["type"] = "ref_img"
+                        t["stage"] = None
+                        t["media_uuid"] = None
+                        print(f"🔁 [{pid} | {v_key} REF] Thử lại tạo Ảnh Ref 2K ({t['retries'] + 1}/6)...", flush=True)
+                        _schedule_mt_retry(t, res_state, max_retries_cap=6, front=False)
+                        continue
                     fail_acc = t.get("account_name") or primary_prof_name
                     fail_kind = _classify_mt_err(res_state)
                     if t.get("stage") == "base_720p" and t.get("media_uuid"):
@@ -4394,8 +4884,12 @@ def main():
                                 print(f"🔁 [{pid} | {sc_id}] Resume 720p rpc_err:[5] trên {fail_acc} -> thử poll trên {nxt_res7}...", flush=True)
                                 continue
                         t["type"] = "vid_scene"
+                        t["stage"] = "base_720p"
                         t["media_uuid"] = None
                         t.pop("_resumed_from_state", None)
+                        if res_state == "failed_vids" and (VIDEO_PROVIDER == "google_flow" or (VIDEO_PROVIDER == "hybrid" and int(t.get("retries", 0) or 0) >= 1)):
+                            t["_force_vids_mode"] = False
+                            print(f"🔄 [{pid} | {sc_id}] Google Vids báo bận/hết quota -> tự động chuyển cảnh này sang Google Flow!", flush=True)
                         with STATE_LOCK:
                             state["scene_uuids"].pop(sc_id, None)
                             (state.get("scene_accounts") or {}).pop(sc_id, None)

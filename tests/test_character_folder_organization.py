@@ -171,6 +171,11 @@ class TestCharacterFolderOrganization(unittest.TestCase):
             self.assertEqual(list(finals_dir.rglob("*.jpg")), [])
 
     def test_matrix_overview_char_filter_and_open_folder_routes(self):
+        _cloud_mod = getattr(server, "_cloud", None)  # cổng bản quyền chỉ có ở bản thương mại
+        if _cloud_mod is not None:
+            _gate = mock.patch.object(_cloud_mod, "require_auth_response", return_value=(True, 200, ""))
+            _gate.start()
+            self.addCleanup(_gate.stop)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "MatrixRoot"
             fv = root / "final_videos"

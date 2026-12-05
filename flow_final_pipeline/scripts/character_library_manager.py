@@ -20,6 +20,14 @@ import urllib.request
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 WS_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, "..", ".."))
+if WS_DIR not in sys.path:
+    sys.path.insert(0, WS_DIR)
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    WS_DIR = str(_get_ws_dir())
+except Exception:
+    pass
 WORKSPACE_DIR = WS_DIR
 PIPELINE_DIR = os.path.join(WS_DIR, "flow_final_pipeline")
 CHARS_DIR = os.path.join(PIPELINE_DIR, "characters")
@@ -36,15 +44,25 @@ SHEET_TEMPLATES_JSON = os.path.join(SHEET_TEMPLATES_DIR, "templates.json")
 PROJECTS_DIR = _sp.get_projects_dir() if _sp is not None else os.path.join(WS_DIR, "projects")
 
 
+_DEFAULT_OWNER_MEMO = {"expires": 0.0, "value": ""}
+
+
 def _default_owner_profile() -> str:
+    """Tài khoản Flow mặc định (đứng đầu danh sách). Nhớ 2 giây vì một lần dựng thư viện gọi hàm này cho từng mục."""
+    now = time.monotonic()
+    if _DEFAULT_OWNER_MEMO["expires"] > now:
+        return _DEFAULT_OWNER_MEMO["value"]
+    value = ""
     try:
         import engine_settings_manager as _esm
         accs = _esm.list_available_flow_accounts()
         if accs:
-            return str(accs[0].get("profile_name") or "").strip()
+            value = str(accs[0].get("profile_name") or "").strip()
     except Exception:
         pass
-    return ""
+    _DEFAULT_OWNER_MEMO["expires"] = now + 2.0
+    _DEFAULT_OWNER_MEMO["value"] = value
+    return value
 
 
 def _default_flow_project_id(profile_name: str = "") -> str:
@@ -2469,6 +2487,21 @@ def generate_character_or_product_image(payload: dict) -> dict:
 
         ref_imgs = _gather_char_and_prod_ref_paths()
         flow_accs = [a for a in (_esm_fl.list_available_flow_accounts() or []) if a.get("active", True)]
+        req_prof = str(payload.get("profile_name") or "").strip()
+        if not req_prof:
+            try:
+                eng_c = _esm_fl.load_engine_settings() or {}
+                if not eng_c.get("multi_account_enabled", True):
+                    req_prof = str(eng_c.get("selected_flow_profile") or "").strip()
+            except Exception:
+                pass
+        if req_prof:
+            matched_accs = [
+                a for a in flow_accs
+                if str(a.get("profile_name") or a.get("name") or "").strip() == req_prof
+            ]
+            if matched_accs:
+                flow_accs = matched_accs if payload.get("strict_profile_only", True) else (matched_accs + [a for a in flow_accs if a not in matched_accs])
         if not flow_accs:
             return {"ok": False, "error": "Chưa có tài khoản Google Flow nào đang hoạt động. Hãy mở tab Tài Khoản để đăng nhập hoặc chọn model ChatGPT / Gemini!", "prompt": final_prompt}
 

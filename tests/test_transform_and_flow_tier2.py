@@ -1443,18 +1443,24 @@ class TransformAndFlowTier2Tests(unittest.TestCase):
             with patch.object(esm, "ENGINE_SETTINGS_JSON", str(fake_json)), \
                  patch.object(esm, "list_available_flow_accounts", return_value=fake_accs), \
                  patch.object(esm, "get_live_extension_ready_tabs", return_value=4):
+                # Giá trị mong đợi lấy từ chính bảng tính công suất (3 tài khoản, không proxy, 4 tab),
+                # để test không lệch mỗi lần tinh chỉnh con số chống 429.
+                prof_3 = esm.compute_flow_concurrency_profile(3, ready_tabs=4)
                 loaded_opt = esm.load_engine_settings()
                 self.assertEqual(loaded_opt["flow_concurrency_mode"], "optimal")
                 self.assertTrue(loaded_opt["auto_flow_concurrency"])
-                self.assertEqual(loaded_opt["flow_api_workers"], 9)
-                self.assertEqual(loaded_opt["max_total_inflight"], 15)
+                self.assertEqual(loaded_opt["flow_api_workers"], prof_3["optimal"]["flow_api_workers"])
+                self.assertEqual(loaded_opt["max_total_inflight"], prof_3["optimal"]["max_total_inflight"])
+                self.assertEqual(loaded_opt["max_total_inflight"], 3 * prof_3["optimal"]["max_inflight_per_account"])
+                self.assertLessEqual(prof_3["optimal"]["max_inflight_per_account"], 4, "optimal: tối đa 4 job/tài khoản")
                 self.assertIn("flow_recommended", loaded_opt)
 
                 saved_max = esm.save_engine_settings({"flow_concurrency_mode": "max"})["settings"]
                 self.assertEqual(saved_max["flow_concurrency_mode"], "max")
                 self.assertTrue(saved_max["auto_flow_concurrency"])
-                self.assertEqual(saved_max["flow_api_workers"], 36)
-                self.assertEqual(saved_max["max_total_inflight"], 36)
+                self.assertEqual(saved_max["flow_api_workers"], prof_3["max"]["flow_api_workers"])
+                self.assertEqual(saved_max["max_total_inflight"], prof_3["max"]["max_total_inflight"])
+                self.assertGreaterEqual(saved_max["max_total_inflight"], loaded_opt["max_total_inflight"])
                 self.assertGreaterEqual(saved_max["submit_delay_sec"], 3.0)
 
                 saved_custom = esm.save_engine_settings({
@@ -1471,7 +1477,7 @@ class TransformAndFlowTier2Tests(unittest.TestCase):
                 saved_back_opt = esm.save_engine_settings({"flow_concurrency_mode": "optimal"})["settings"]
                 self.assertEqual(saved_back_opt["flow_concurrency_mode"], "optimal")
                 self.assertTrue(saved_back_opt["auto_flow_concurrency"])
-                self.assertEqual(saved_back_opt["flow_api_workers"], 9)
+                self.assertEqual(saved_back_opt["flow_api_workers"], prof_3["optimal"]["flow_api_workers"])
 
     def test_captcha_bridge_scaling_pool_size_and_batch_poll(self):
         import time

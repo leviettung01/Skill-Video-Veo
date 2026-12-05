@@ -5,6 +5,7 @@ Hỗ trợ proxyxoay.shop API, round-robin nhiều key, auto-rotate.
 """
 
 import json
+import os
 import time
 import uuid
 import threading
@@ -111,7 +112,7 @@ class ProxyManager:
     def __init__(self, log_func: Optional[Callable] = None):
         self.proxies: List[ProxyConfig] = []
         self._round_robin_idx: int = 0      # Index hiện tại cho round-robin
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # RLock: add/remove gọi save() khi đang giữ khoá
         self._rotate_thread: Optional[threading.Thread] = None
         self._auto_rotate_running = False
         self._log_func = log_func

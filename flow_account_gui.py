@@ -192,7 +192,11 @@ class FastRefreshWorker(QThread):
         exp_cnt = 0
         accs = _load_accounts()
         for prof in self.profiles:
-            px_obj = apr.get_account_proxy(prof, auth_root=AUTH_ROOT)
+            px_obj, px_cfg_err = apr.describe_account_proxy(prof, auth_root=AUTH_ROOT)
+            if px_cfg_err:
+                exp_cnt += 1
+                self.status_sig.emit(f"⛔ [{prof}] {px_cfg_err}", "#f87171")
+                continue
             if self.test_proxies and px_obj is not None:
                 self.status_sig.emit(f"🧪 [{prof}] Đang kiểm tra kết nối Proxy {px_obj.masked_label()}...", "#38bdf8")
                 t_res = apr.test_proxy_connectivity(px_obj, auth_root=AUTH_ROOT, check_flow=True, timeout=10.0)
@@ -479,7 +483,7 @@ class GoogleFlowAccountWindow(QMainWindow):
         for _pk in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
             clean_env.pop(_pk, None)
         subprocess.Popen(cmd, cwd=str(SKILL_DIR), env=clean_env)
-        px = apr.get_account_proxy(prof_name, auth_root=AUTH_ROOT)
+        px, _px_err = apr.describe_account_proxy(prof_name, auth_root=AUTH_ROOT)
         px_lbl = f" (đi qua {px.masked_label()})" if px else " (mạng gốc)"
         self.set_status(
             f"🌐 Đã mở cửa sổ Chrome độc lập cho Profile '{prof_name}'{px_lbl}! "
@@ -511,7 +515,7 @@ class GoogleFlowAccountWindow(QMainWindow):
             _save_accounts(accs)
             self.draw_accounts_list()
 
-        px = apr.get_account_proxy(prof_clean, auth_root=AUTH_ROOT)
+        px, _px_err = apr.describe_account_proxy(prof_clean, auth_root=AUTH_ROOT)
         px_msg = f" qua Proxy {px.masked_label()}" if px else ""
         self.set_status(
             f"🔍 Đang mở Chrome cho Profile '{prof_clean}'{px_msg}... Hãy đăng nhập Google Flow rồi ĐÓNG cửa sổ Chrome đó để lưu Cookie!",
@@ -643,7 +647,7 @@ class GoogleFlowAccountWindow(QMainWindow):
             proj_id = apr.extract_clean_project_id(acc, DEFAULT_PROJECT_ID)
             proj_short = (proj_id[:8] + "...") if len(proj_id) > 12 else (proj_id or "auto")
 
-            px = apr.get_account_proxy(prof, auth_root=AUTH_ROOT)
+            px, _px_err = apr.describe_account_proxy(prof, auth_root=AUTH_ROOT)
             exit_ip = str(acc.get("proxy_exit_ip") or "").strip()
             country = str(acc.get("proxy_country") or "").strip()
             if px:

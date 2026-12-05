@@ -246,6 +246,7 @@ class GoogleVidsClientTests(unittest.TestCase):
 
             self.assertTrue(res["ok"])
             self.assertTrue(out_mp4.is_file())
+            self.assertTrue(pathlib.Path(str(out_mp4) + ".vids_wm").is_file())
             self.assertGreater(res["bytes"], 25000)
             self.assertEqual(res["quota"]["remaining"], 9965)
 
@@ -271,6 +272,56 @@ class GoogleVidsClientTests(unittest.TestCase):
                 self.assertTrue(saved["ok"])
                 self.assertEqual(saved["settings"]["video_provider"], "google_vids")
                 self.assertEqual(saved["settings"]["google_vids_model"], "veo_3_1")
+
+    def test_vids_watermark_heart_badge_seals_star_completely(self):
+        import numpy as np
+        from PIL import Image
+        import vids_watermark_badge as vwb
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = pathlib.Path(tmp)
+            badge_p = tmp_p / "heart_88.png"
+            vwb.render_compact_heart_badge_png(str(badge_p))
+            self.assertTrue(badge_p.is_file())
+
+            # Verify all 6 badge styles render cleanly at 88x88 with 100% opaque center/tips and 3 distinct icons per product
+            for st_name in vwb.BADGE_STYLES:
+                st_p = tmp_p / f"badge_{st_name}.png"
+                vwb.render_vids_badge_png(str(st_p), style=st_name)
+                with Image.open(st_p) as st_im:
+                    self.assertEqual(st_im.size, (88, 88))
+                    a_ch = np.asarray(st_im)[:, :, 3]
+                    for px_x, px_y in [(44, 44), (7, 44), (81, 44), (44, 7), (44, 82)]:
+                        self.assertEqual(int(a_ch[px_y, px_x]), 255)
+            tri_styles = [vwb.choose_vids_badge_style(f"1734807877119936414_nv8_v{i}") for i in (1, 2, 3)]
+            self.assertEqual(len(set(tri_styles)), 3)
+
+            # Synthetic 1080x1920 frame with translucent 4-point star at (900, 1737.5)
+            yy, xx = np.mgrid[0:1920, 0:1080]
+            bg = np.full((1920, 1080, 3), 90, dtype=np.float32)
+            dx = np.abs(xx - 900.0) / 37.0
+            dy = np.abs(yy - 1737.5) / 37.5
+            star_alpha = np.clip(1.0 - ((dx ** 0.58) + (dy ** 0.58)), 0.0, 1.0) * 0.25
+            frame_arr = np.clip(bg * (1.0 - star_alpha[:, :, None]) + 255.0 * star_alpha[:, :, None], 0, 255).astype(np.uint8)
+            frame_rgb = Image.fromarray(frame_arr, mode="RGB")
+            self.assertTrue(vwb.frame_has_vids_sparkle_logo(frame_rgb))
+
+            # After compositing the compact 88x88 Heart badge at (856, 1693), watermark is 100% gone
+            frame_rgba = frame_rgb.convert("RGBA")
+            with Image.open(badge_p) as b_im:
+                frame_rgba.alpha_composite(b_im, (vwb.BADGE_X, vwb.BADGE_Y))
+            self.assertFalse(vwb.frame_has_vids_sparkle_logo(frame_rgba.convert("RGB")))
+
+            # Sidecar lookup works both directly and via _trimmed/ subfolder
+            raw_clip = tmp_p / "nv8_v1_s1.mp4"
+            raw_clip.write_bytes(b"fake")
+            pathlib.Path(str(raw_clip) + ".vids_wm").write_text("1", encoding="utf-8")
+            trimmed_dir = tmp_p / "_trimmed"
+            trimmed_dir.mkdir()
+            trimmed_clip = trimmed_dir / "nv8_v1_s1.mp4"
+            trimmed_clip.write_bytes(b"fake")
+            self.assertTrue(vwb.clip_has_vids_watermark(str(raw_clip)))
+            self.assertTrue(vwb.clip_has_vids_watermark(str(trimmed_clip)))
 
 
 if __name__ == "__main__":

@@ -1352,10 +1352,10 @@ def build_health_ref_image_prompt(
         f"preserving 100% of {pron_pos} identical facial features, hairline, warm approachable eyes, and {skin_adj} with visible pores), "
         f"{safe_outfit_en} (strictly everyday civilian attire — NO doctor coat, NO white lab coat, NO pharmacist blouse, NO medical scrubs, NO stethoscope), {safe_setting_en}. "
         f"{pron_sub} looks directly into the camera lens with a warm, calm, trustworthy reassuring smile, holding the exact {prod_type_en} "
-        f"from the product reference image naturally in {pron_pos} right hand at lower-chest level above the wooden table while {pron_pos} left hand "
-        "rests/gestures gently in a calm advisor posture. "
+        f"from the product reference image firmly with fingers clearly wrapped around its body in {pron_pos} right hand at lower-chest level above the wooden table while {pron_pos} left hand "
+        "rests naturally on the wooden table in a calm advisor posture. "
         "Keep the product 100% identical to the product reference image at realistic true-to-life hand-held scale relative to "
-        f"{pron_pos} hand (NOT oversized, preserve exact bottle/box/tube/jar shape, cap, label colors, and typography; do not redesign or alter the product in any way). "
+        f"{pron_pos} hand (NOT oversized, fingers physically gripping the product with zero floating gap; preserve exact bottle/box/tube/jar shape, cap, label colors, and typography; do not redesign or alter the product in any way). "
         "Keep the wooden table surface clean and uncluttered — strictly NO tripods, NO cameras, NO microphones, NO miniature carts, and NO floating UI boxes. "
         "Shot on Sony A7R V 50mm f/1.4 GM lens at f/2.8, soft clean natural indoor lighting, 2K (1536x2752) resolution, zero AI plastic skin."
     )
@@ -1373,65 +1373,75 @@ def build_health_continuous_video_prompt(
     actor_en = "female wellness advisor" if is_female else "male wellness advisor"
     sub_p = "she" if is_female else "he"
     pos_p = "her" if is_female else "his"
+    region_accent_en = (
+        "Southern Vietnamese"
+        if any(k in str(voice_prompt_en or "").lower() for k in ("southern", "saigon"))
+        else "Northern Vietnamese"
+    )
+
+    grip_lock_en = (
+        f"STRICT PHYSICAL HAND-GRIP LOCK: Whichever hand is already holding the {prod_type_en} in the first frame MUST keep its fingers "
+        f"firmly and continuously wrapped around the {prod_type_en} in that EXACT SAME hand at the steady lower-chest position from [0.0s] to [10.0s] — "
+        f"NEVER switch, pass, or teleport the {prod_type_en} to the other hand, NEVER open the gripping hand or release the product, and NEVER allow "
+        f"the {prod_type_en} to float, hover, or stand upright unsupported without fingers physically gripping it. Perform all conversational hand gestures "
+        f"EXCLUSIVELY with {pos_p} OTHER empty free hand."
+    )
 
     if scene_num == 1:
         if enable_comment_hook and archetype_id == "reverse_complaint_cmt":
             action_en = (
-                f"Starting directly from the reference image pose, from [0.0-4.6s] the {actor_en} glances slightly downward-left "
-                f"with an amused, lively, good-humored grin while holding the exact {prod_type_en} steady at lower-chest level. "
-                f"At [4.6s], {sub_p} snaps eye contact straight into the camera lens with brisk, candid, folksy energy and animated "
-                f"left-hand gestures until [10.0s], ending smoothly in the upright presenting posture."
+                f"Starting directly from the first-frame pose, from [0.0-4.2s] the {actor_en} glances slightly downward-left "
+                f"with an amused, lively, good-humored grin while keeping the exact {prod_type_en} firmly gripped and stationary in the exact same product-holding hand from the first frame. "
+                f"At [4.2s], {sub_p} snaps eye contact straight into the camera lens with brisk, candid energy and expressive gestures using ONLY {pos_p} other empty free hand until [10.0s]. {grip_lock_en}"
             )
         elif enable_comment_hook and archetype_id == "skeptic_deal_cmt":
             action_en = (
-                f"Starting directly from the reference image pose, from [0.0-4.6s] the {actor_en} glances slightly downward-left "
-                f"with a confident, knowing grin while holding the exact {prod_type_en} steady in {pos_p} right hand. "
-                f"At [4.6s], {sub_p} looks straight into the camera lens with punchy, down-to-earth conviction and emphatic "
-                f"left-hand gestures until [10.0s], settling smoothly back into the upright presenting posture."
+                f"Starting directly from the first-frame pose, from [0.0-4.2s] the {actor_en} glances slightly downward-left "
+                f"with a confident, knowing smile while keeping the exact {prod_type_en} firmly gripped and stationary in the exact same product-holding hand from the first frame. "
+                f"At [4.2s], {sub_p} looks straight into the camera lens with punchy conviction and emphatic gestures using ONLY {pos_p} other empty free hand until [10.0s]. {grip_lock_en}"
             )
         elif enable_comment_hook:
             action_en = (
-                f"Starting directly from the reference image pose, from [0.0-4.6s] the {actor_en} glances slightly downward-left "
-                f"with an expressive, relatable look while holding the exact {prod_type_en} steady at lower-chest level. "
-                f"At [4.6s], {sub_p} looks straight into the camera lens with lively, reassuring high-conviction energy and crisp "
-                f"left-hand gestures until [10.0s], ending smoothly in the upright presenting posture."
+                f"Starting directly from the first-frame pose, from [0.0-4.2s] the {actor_en} glances slightly downward-left "
+                f"with a warm, amused, relatable expression while keeping the exact {prod_type_en} firmly gripped and stationary in the exact same product-holding hand from the first frame. "
+                f"At [4.2s], {sub_p} looks straight into the camera lens with lively, reassuring energy and crisp gestures using ONLY {pos_p} other empty free hand until [10.0s]. {grip_lock_en}"
             )
         elif archetype_id == "challenge_dare":
             action_en = (
-                f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with bold, "
-                f"lively, folksy high-conviction energy, pointing {pos_p} left index finger expressively toward the camera and nodding "
-                f"emphatically while holding the exact {prod_type_en} steady at lower-chest level in {pos_p} right hand, returning "
-                f"smoothly to the upright presenting posture at [10.0s]."
+                f"Starting directly from the first-frame pose, the {actor_en} looks straight into the camera lens with bold, "
+                f"lively high-conviction energy, pointing and gesturing expressively with ONLY {pos_p} empty free hand and nodding emphatically "
+                f"while keeping the exact {prod_type_en} locked firmly and steadily in the exact same product-holding hand from the first frame through [10.0s]. {grip_lock_en}"
             )
         elif archetype_id == "mistake_warning":
             action_en = (
-                f"Starting directly from the reference image pose, the {actor_en} looks directly into the camera with an animated, "
-                f"earnest expression, giving a brisk stop-gesture with {pos_p} left hand while holding the exact {prod_type_en} steady "
-                f"in {pos_p} right hand, returning smoothly to the upright presenting posture at [10.0s]."
+                f"Starting directly from the first-frame pose, the {actor_en} looks directly into the camera with an animated, "
+                f"earnest expression, giving a brisk stop-gesture with ONLY {pos_p} empty free hand while keeping the exact {prod_type_en} "
+                f"locked firmly and steadily in the exact same product-holding hand from the first frame through [10.0s]. {grip_lock_en}"
             )
         else:
             action_en = (
-                f"Starting directly from the reference image pose, the {actor_en} looks straight into the camera lens with lively, "
-                f"relatable energy, briskly counting 1-2-3 on {pos_p} left fingers while holding the exact {prod_type_en} steady at "
-                f"lower-chest level in {pos_p} right hand, settling smoothly into the upright presenting posture at [10.0s]."
+                f"Starting directly from the first-frame pose, the {actor_en} looks straight into the camera lens with lively, "
+                f"relatable energy, briskly counting 1-2-3 on the fingers of ONLY {pos_p} empty free hand while keeping the exact {prod_type_en} "
+                f"locked firmly and steadily in the exact same product-holding hand from the first frame through [10.0s]. {grip_lock_en}"
             )
     elif scene_num == 2:
         action_en = (
-            f"Seamless continuation from the previous shot's upright presenting posture: the {actor_en} looks directly into the camera "
-            f"with lively, candid, neighborly enthusiasm as {sub_p} raises the exact {prod_type_en} slightly closer to chest level and "
-            f"taps/points briskly toward its front label with {pos_p} left index finger, settling smoothly back into the upright posture at [10.0s]."
+            f"Seamless continuation from the first-frame presenting posture: the {actor_en} looks directly into the camera "
+            f"with lively, candid enthusiasm, keeping the exact {prod_type_en} firmly gripped in the exact same product-holding hand from the first frame "
+            f"(holding it steady at lower-chest level with fingers continuously wrapped around its body) while {pos_p} other empty free hand gestures openly "
+            f"toward the camera to explain the solution through [10.0s]. {grip_lock_en}"
         )
     elif scene_num == 3:
         action_en = (
-            f"Seamless continuation from the previous shot's upright presenting posture: the {actor_en} maintains bright, engaging eye contact "
-            f"with the camera, holding the exact {prod_type_en} steady in {pos_p} right hand while briskly ticking off herbal ingredients on "
-            f"{pos_p} left fingers with natural everyday warmth, returning smoothly to the upright pose at [10.0s]."
+            f"Seamless continuation from the first-frame presenting posture: the {actor_en} maintains bright, engaging eye contact "
+            f"with the camera, keeping the exact {prod_type_en} locked firmly in the exact same product-holding hand from the first frame while briskly "
+            f"counting key natural ingredients on the fingers of ONLY {pos_p} other empty free hand through [10.0s]. {grip_lock_en}"
         )
     else:
         action_en = (
-            f"Seamless continuation from the previous shot's upright presenting posture: the {actor_en} grins warmly and energetically at the camera, "
-            f"gesturing briskly with {pos_p} left hand while holding the exact {prod_type_en} clearly in {pos_p} right hand, then pointing "
-            f"decisively downward toward the lower-left foreground with {pos_p} index finger before holding a friendly confident smile at [10.0s]."
+            f"Seamless continuation from the first-frame presenting posture: the {actor_en} smiles warmly and energetically at the camera, "
+            f"keeping the exact {prod_type_en} locked firmly in the exact same product-holding hand from the first frame while {pos_p} other empty free hand "
+            f"gestures briskly and points decisively downward toward the lower-left shopping-cart corner before holding a confident smile at [10.0s]. {grip_lock_en}"
         )
 
     voice_block = "\n".join(timed_lines)
@@ -1445,15 +1455,17 @@ def build_health_continuous_video_prompt(
         "A hyper-photorealistic 10-second vertical 9:16 continuous talking-head consultation video animated directly from the exact first frame, "
         f"one locked-off stationary front-facing eye-level medium shot (zero camera pan, zero zoom; keep the wooden table surface and background shelves 100% identical to the first frame with zero added objects). "
         f"Preserve 100% of the {actor_en}'s exact facial identity, natural skin pores, hairline, exact shirt color and casual outfit, clean hands, "
-        f"the exact product in {pos_p} hand, the wooden table, and the background shelves from the first frame — "
+        f"the exact product anchored firmly inside the same gripping hand from the first frame, the wooden table, and the background shelves — "
         f"do not alter, smooth, or re-synthesize {pos_p} face or shirt color, and do not redesign, resize, or alter the product's bottle/box/tube shape, cap, color, or label.\n\n"
         f"ACTION: {action_en}\n\n"
-        f"VOICE ({voice_prompt_en}) — Speak immediately at 0.0s in one brisk, smooth, candid Northern Vietnamese everyday consultation delivery "
+        f"VOICE ({voice_prompt_en}) — Speak immediately at 0.0s in one brisk, smooth, candid {region_accent_en} everyday consultation delivery "
         f"with crisp natural Vietnamese lip-sync (~4.7 words/sec). Read every word clearly once without rushing or dragging — zero stuttering, "
         f"zero word repetition, zero looping, and zero cut-off words. {continuity_prosody}\n"
         f"{voice_block}\n\n"
         "No background music, no on-screen text, no subtitles, no watermark, no floating UI bubbles, no objects added onto the desk.\n"
-        "Negative: doctor coat, white lab coat, pharmacist coat, medical scrubs, stethoscope, hospital badge, tripod on table, mini tripod, camera on desk, "
+        "Negative: switching product between hands, passing product to other hand, product jumping hands, floating product, levitating bottle, hovering box, "
+        "unsupported product standing in mid-air with no hand holding it, releasing grip on product, two products, duplicated bottle, "
+        "doctor coat, white lab coat, pharmacist coat, medical scrubs, stethoscope, hospital badge, tripod on table, mini tripod, camera on desk, "
         "microphone on desk, miniature shopping cart, toy cart, floating comment bubble, speech bubble, chat box, UI overlay card, text box, "
         "slow sleepy voice, high-pitched synthetic voice, AI plastic skin, waxy face, altered face, changed shirt color, tattoos on hands, warped fingers, changed product, altered label, oversized bottle, "
         "repeating voice, stuttering words, looping dialogue, cut-off speech, second voice pass, long dead silence, background music"
@@ -1541,7 +1553,7 @@ def generate_project_from_template(
     cmt_style_cfg = str(info_data.get("comment_card_style") or cfg.get("comment_card_style") or "postfully_reply")
     cmt_lang = str(info_data.get("comment_header_lang") or cfg.get("comment_header_lang") or "vi")
     cmt_pos_x_cfg = str(info_data.get("comment_pos_x") or cfg.get("comment_pos_x") or "48")
-    cmt_pos_y = int(info_data.get("comment_pos_y") or cfg.get("comment_pos_y") or 840)
+    cmt_pos_y = int(info_data.get("comment_pos_y") or cfg.get("comment_pos_y") or 950)
     use_ai_llm = bool(info_data.get("use_ai_script", cfg.get("use_ai_script", True)))
 
     chars_dict = (characters_data or {}).get("characters", {})
@@ -1643,8 +1655,10 @@ def generate_project_from_template(
         char_id = cval.get("character_id") or ""
         proj_id = cval.get("project_id") or ""
 
-        for v_idx in range(1, char_vpc + 1):
+        start_v_idx = max(1, int(info_data.get("start_variant_idx") or 1))
+        for v_offset in range(char_vpc):
             var_counter += 1
+            v_idx = start_v_idx + v_offset
             vkey = target_variant_key if (target_variant_key and char_vpc == 1 and len(char_vpc_map) == 1) else f"{ck}_v{v_idx}"
             char_v = vkey
             if custom_bgs_list and (var_counter - 1) < len(custom_bgs_list) and isinstance(custom_bgs_list[var_counter - 1], dict):

@@ -2,6 +2,7 @@
 """Offline unit tests for Studio project filtering, idle-Chrome prevention, multi-account failover, and batch dispatch."""
 import json
 import sys
+import os
 import tempfile
 import time
 import types
@@ -644,12 +645,16 @@ class StudioMultithreadAndSyncTests(unittest.TestCase):
         self.assertEqual(gvt.is_flow_account_in_cooldown(acc_test)[1], 0.0)
 
         # Structured diagnostic error recording
-        entry = gvt.record_diagnostic_error(
-            "UnitTestModule",
-            target="173999000111:v1:s1",
-            account="tungultra18.11",
-            error_text="MZZa6b [8] TOO_MUCH_TRAFFIC",
-        )
+        import tempfile as _tmp_diag
+        from unittest import mock as _mock_diag
+        with _tmp_diag.TemporaryDirectory() as _diag_dir, _mock_diag.patch.dict(os.environ, {"SKILL_DIAG_LOG_DIR": _diag_dir}):
+            entry = gvt.record_diagnostic_error(
+                "UnitTestModule",
+                target="173999000111:v1:s1",
+                account="unit_test_account",
+                error_text="MZZa6b [8] TOO_MUCH_TRAFFIC",
+            )
+            self.assertTrue(os.path.isfile(os.path.join(_diag_dir, "system_errors.jsonl")))
         self.assertEqual(entry["kind"], "rate_limit")
         self.assertEqual(entry["category"], "rate_limit")
         self.assertTrue(entry["hint"])
@@ -658,6 +663,10 @@ class StudioMultithreadAndSyncTests(unittest.TestCase):
 
     def test_character_and_voice_account_isolation(self):
         import character_library_manager as clm
+        # Không dựa vào tài khoản chủ đang lưu trên máy chạy test (máy khách/bản thương mại không có).
+        _owner_patch = patch.object(clm, "_default_owner_profile", return_value="leviettung04")
+        _owner_patch.start()
+        self.addCleanup(_owner_patch.stop)
         # Private leviettung04 voice/character UUIDs must NEVER leak to standalone accounts
         v_owner = clm.resolve_voice_id_for_account("nv1", "leviettung04")
         v_mapped = clm.resolve_voice_id_for_account("nv1", "flow_acc_4")
@@ -1173,6 +1182,73 @@ class StudioMultithreadAndSyncTests(unittest.TestCase):
         self.assertIn("pending_retry_pids.json", mt_src)
         self.assertIn("def _enqueue_single_product(pid: str, re_enqueue_existing: bool = False):", mt_src)
         self.assertIn("active_mt_runner.json", mt_src)
+
+    def test_fashion_json_mtime_does_not_override_real_created_date_and_ui_ready_top_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            projects_dir = ws / "projects"
+            finals_dir = ws / "final_videos"
+            fashion_root = ws / "fashion_motion_projects"
+            chars_dir = ws / "flow_final_pipeline" / "characters"
+            for d in (projects_dir, finals_dir, fashion_root, chars_dir):
+                d.mkdir(parents=True)
+
+            # Old November fashion project whose fashion_project.json was touched recently
+            fdir = fashion_root / "fashion_old_nov"
+            fdir.mkdir()
+            f_vid = fdir / "fashion_old_nov_final.mp4"
+            f_vid.write_bytes(b"\x00" * 60000)
+            nov_ts = 1794169969.0  # 2026-11-09
+            os.utime(f_vid, (nov_ts, nov_ts))
+            fjson = fdir / "fashion_project.json"
+            fjson.write_text(json.dumps({
+                "project_id": "fashion_old_nov",
+                "title": "Old Fashion Nov",
+                "status": "completed",
+                "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(nov_ts)),
+                "final_video_path": str(f_vid),
+                "scenes": [],
+            }), encoding="utf-8")
+            os.utime(fjson, (1796200000.0, 1796200000.0))  # Recent JSON touch must NOT inflate updated_ts
+
+            # Newer December health project
+            prod_pid = "1735495653312989086"
+            pdir = projects_dir / prod_pid
+            (pdir / "product_images").mkdir(parents=True)
+            (pdir / "product_images" / "info.json").write_text(json.dumps({"product_id": prod_pid, "title": "Health Prod"}), encoding="utf-8")
+            (pdir / "prompts.json").write_text(json.dumps({
+                "product_name": "Health Prod",
+                "template_code": "007",
+                "template_name": "Sức khoẻ_TPCN",
+                "script_mode": "heavy_raw_pair",
+                "videos": {"nv8_v1": {"character": "nv8", "scenes": []}},
+            }), encoding="utf-8")
+            dec_ts = 1796124432.0
+            p_final = finals_dir / "nv8" / f"{prod_pid}_nv8_v1.mp4"
+            p_final.parent.mkdir(parents=True, exist_ok=True)
+            p_final.write_bytes(b"\x00" * 60000)
+            os.utime(p_final, (dec_ts, dec_ts))
+            os.utime(pdir / "prompts.json", (dec_ts, dec_ts))
+
+            with patch.object(sw, "WORKSPACE", str(ws)), \
+                 patch.object(sw, "PROJECTS_DIR", str(projects_dir)), \
+                 patch.object(sw, "FINAL_VIDEOS_DIR", str(finals_dir)), \
+                 patch.object(sw, "CHARS_DIR", str(chars_dir)), \
+                 patch.object(sw, "_effective_fashion_root", return_value=str(fashion_root)), \
+                 patch.object(sw, "_effective_thumbs_root", return_value=str(ws / "thumbnails")):
+                sw.sync_web_ui(force=True)
+
+            idx_data = json.loads((projects_dir / "projects_index.json").read_text(encoding="utf-8"))
+            ordered_ids = [p["id"] for p in idx_data]
+            self.assertEqual(ordered_ids, [prod_pid, "fashion_old_nov"])
+
+        html_src = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
+        pos_running = html_src.index("⚡ ĐANG XỬ LÝ / ĐANG CHẠY")
+        pos_scripted = html_src.index("📝 MỚI TẠO KỊCH BẢN • CHỜ CHẠY")
+        pos_done = html_src.index("✅ MỚI CHẠY / ĐÃ CÓ VIDEO")
+        self.assertLess(pos_running, pos_scripted)
+        self.assertLess(pos_scripted, pos_done)
+        self.assertIn("runQueuedProjectsBatch(", html_src)
 
 
 if __name__ == "__main__":

@@ -49,6 +49,17 @@ _ACTIVE_FORWARDERS: Dict[Tuple[str, str, int, str, str], "_LocalProxyForwarder"]
 _DIRECT_FORWARDER_BOX: List[Optional["_LocalDirectForwarder"]] = [None]
 
 
+class ProxyConfigError(RuntimeError):
+    """Tài khoản ĐÃ gán proxy nhưng proxy không dùng được (sai định dạng, proxy_id không tồn tại, forwarder lỗi).
+
+    Nguyên tắc fail-closed: nơi gọi phải dừng tài khoản đó, tuyệt đối không rơi về IP thật.
+    """
+
+
+_DIRECT_KEYWORDS = ("none", "direct", "off", "local")
+_UNSAFE_PROFILE_CHARS_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
 def is_uuid_like(val: str) -> bool:
     s = str(val or "").strip()
     return bool(_UUID_RE.match(s))
@@ -147,6 +158,9 @@ def _resolve_proxy_id_from_config(proxy_id: str) -> str:
         return ""
     try:
         items = json.loads(PROXY_CONFIG_JSON.read_text(encoding="utf-8", errors="ignore"))
+        # proxy_manager lưu dạng {"proxies": [...], "round_robin_idx": n}; bản cũ lưu thẳng list.
+        if isinstance(items, dict):
+            items = items.get("proxies")
         if isinstance(items, list):
             for it in items:
                 if isinstance(it, dict) and str(it.get("id") or "").strip() == pid:
@@ -179,7 +193,10 @@ def parse_proxy_spec(raw: str) -> Optional[ParsedProxy]:
     if s.lower().startswith("proxy_id:"):
         resolved = _resolve_proxy_id_from_config(s.split(":", 1)[1])
         if not resolved:
-            return None
+            raise ValueError(
+                f"Không tìm thấy proxy tĩnh có id '{s.split(':', 1)[1].strip()}' trong proxy_config.json "
+                "(proxy_id chỉ dùng được với proxy tĩnh có host/port)"
+            )
         s = resolved
 
     scheme = "http"
@@ -196,7 +213,7 @@ def parse_proxy_spec(raw: str) -> Optional[ParsedProxy]:
 
     rest = rest.strip().rstrip("/")
     if not rest:
-        return None
+        raise ValueError(f"Invalid proxy format: {s} (thiếu host:port)")
 
     username = ""
     password = ""
@@ -262,10 +279,18 @@ def _normalize_profile_key(profile_name: str) -> str:
     return raw
 
 
+def _is_safe_profile_key(prof: str) -> bool:
+    """Tên profile được dùng làm tên file (`browser_settings/<prof>.json`) → cấm dấu gạch chéo, `..`, ký tự điều khiển."""
+    p = str(prof or "")
+    if not p or len(p) > 120 or ".." in p or p.strip(". ") == "":
+        return False
+    return not _UNSAFE_PROFILE_CHARS_RE.search(p)
+
+
 def get_account_proxy_raw(profile_name: str, auth_root: Optional[Path] = None) -> str:
     """Return raw proxy string configured for `profile_name` (or empty string if direct connection)."""
     prof = _normalize_profile_key(profile_name)
-    if not prof:
+    if not prof or not _is_safe_profile_key(prof):
         return ""
     prof_low = prof.lower()
     root = Path(auth_root).resolve() if auth_root else AUTH_ROOT
@@ -307,14 +332,58 @@ def get_account_proxy_raw(profile_name: str, auth_root: Optional[Path] = None) -
     return ""
 
 
+def _raw_means_direct(raw: str) -> bool:
+    s = str(raw or "").strip()
+    if not s or s.lower() in _DIRECT_KEYWORDS or is_uuid_like(s):
+        return True
+    low = s.lower()
+    for pre in ("http://", "https://"):
+        if low.startswith(pre):
+            low = low[len(pre):]
+    return low.strip("/") in _LOCAL_CLIPROXY_HOSTS
+
+
 def get_account_proxy(profile_name: str, auth_root: Optional[Path] = None) -> Optional[ParsedProxy]:
+    """Proxy riêng của tài khoản, hoặc None nếu tài khoản chạy IP trực tiếp.
+
+    FAIL-CLOSED: nếu tài khoản đã gán proxy nhưng chuỗi proxy không dùng được → ném `ProxyConfigError`
+    (không trả None), để nơi gọi dừng tài khoản thay vì âm thầm chạy bằng IP thật.
+    Giao diện chỉ cần hiển thị thì dùng `describe_account_proxy()`.
+    """
     raw = get_account_proxy_raw(profile_name, auth_root=auth_root)
-    if not raw:
+    if _raw_means_direct(raw):
         return None
     try:
-        return parse_proxy_spec(raw)
+        parsed = parse_proxy_spec(raw)
+    except Exception as exc:
+        raise ProxyConfigError(
+            f"Proxy của tài khoản '{_normalize_profile_key(profile_name)}' sai cấu hình: {exc}. "
+            "Đã dừng tài khoản này để không lộ IP thật — hãy sửa hoặc gỡ proxy."
+        ) from exc
+    if parsed is None:
+        raise ProxyConfigError(
+            f"Proxy của tài khoản '{_normalize_profile_key(profile_name)}' không đọc được. "
+            "Đã dừng tài khoản này để không lộ IP thật — hãy sửa hoặc gỡ proxy."
+        )
+    return parsed
+
+
+def describe_account_proxy(profile_name: str, auth_root: Optional[Path] = None) -> Tuple[Optional[ParsedProxy], str]:
+    """Bản không ném lỗi dành cho giao diện: trả `(proxy | None, thông_báo_lỗi)`."""
+    try:
+        return get_account_proxy(profile_name, auth_root=auth_root), ""
+    except ProxyConfigError as exc:
+        return None, str(exc)
+    except Exception as exc:
+        return None, f"Lỗi đọc proxy: {exc}"
+
+
+def is_proxy_required(profile_name: str, auth_root: Optional[Path] = None) -> bool:
+    """True nếu tài khoản đã được gán proxy (kể cả proxy đang sai cấu hình)."""
+    try:
+        return not _raw_means_direct(get_account_proxy_raw(profile_name, auth_root=auth_root))
     except Exception:
-        return None
+        return False
 
 
 def set_account_proxy(
@@ -328,10 +397,15 @@ def set_account_proxy(
     prof = _normalize_profile_key(profile_name)
     if not prof:
         raise ValueError("Missing profile_name")
+    if not _is_safe_profile_key(prof):
+        raise ValueError(f"Tên profile không hợp lệ: {prof!r}")
     clean_input = str(proxy_str or "").strip()
     parsed: Optional[ParsedProxy] = None
-    if clean_input and clean_input.lower() not in ("none", "direct", "off", "local"):
+    if clean_input and clean_input.lower() not in _DIRECT_KEYWORDS:
         parsed = parse_proxy_spec(clean_input)
+        if parsed is None:
+            # Người dùng nhập gì đó nhưng không ra proxy hợp lệ → báo lỗi, không âm thầm "gỡ proxy".
+            raise ValueError(f"Chuỗi proxy không hợp lệ: {clean_input}")
     canonical = parsed.canonical_string() if parsed else ""
 
     root = Path(auth_root).resolve() if auth_root else AUTH_ROOT
@@ -690,9 +764,14 @@ def ensure_local_proxy_forwarder(proxy_or_profile: str | ParsedProxy, auth_root:
         s = str(proxy_or_profile or "").strip()
         if not s:
             return ""
-        # Check if it's a profile name first, otherwise parse directly
-        by_prof = get_account_proxy(s, auth_root=auth_root)
-        parsed = by_prof if by_prof is not None else parse_proxy_spec(s)
+        # Tên profile trước (ném ProxyConfigError nếu proxy của profile hỏng); nếu không phải profile
+        # có proxy thì chỉ coi `s` là chuỗi proxy khi nó có dạng host:port.
+        parsed = get_account_proxy(s, auth_root=auth_root)
+        if parsed is None and ":" in s:
+            try:
+                parsed = parse_proxy_spec(s)
+            except ValueError as exc:
+                raise ProxyConfigError(f"Chuỗi proxy không hợp lệ: {exc}") from exc
     if parsed is None:
         return ""
 
@@ -701,9 +780,42 @@ def ensure_local_proxy_forwarder(proxy_or_profile: str | ParsedProxy, auth_root:
         existing = _ACTIVE_FORWARDERS.get(key)
         if existing is not None and existing._thread.is_alive():
             return existing.local_url
-        fwd = _LocalProxyForwarder(parsed)
+        try:
+            fwd = _LocalProxyForwarder(parsed)
+        except Exception as exc:
+            raise ProxyConfigError(
+                f"Không mở được cổng chuyển tiếp cục bộ cho proxy {parsed.masked_label()}: {exc}"
+            ) from exc
         _ACTIVE_FORWARDERS[key] = fwd
         return fwd.local_url
+
+
+def close_unused_proxy_forwarders(auth_root: Optional[Path] = None) -> int:
+    """Đóng các forwarder không còn tài khoản nào dùng (sau khi đổi/gỡ proxy). Trả về số forwarder đã đóng."""
+    root = Path(auth_root).resolve() if auth_root else AUTH_ROOT
+    in_use = set()
+    acc_fp = root / "accounts.json"
+    try:
+        rows = json.loads(acc_fp.read_text(encoding="utf-8", errors="ignore")) if acc_fp.is_file() else []
+    except Exception:
+        return 0  # không chắc chắn → không đóng gì
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            px = parse_proxy_spec(extract_raw_network_proxy(row))
+        except Exception:
+            px = None
+        if px is not None:
+            in_use.add((px.scheme, px.host.lower(), int(px.port), px.username, px.password))
+    closed = 0
+    with _FORWARDER_LOCK:
+        for key in [k for k in _ACTIVE_FORWARDERS if k not in in_use]:
+            fwd = _ACTIVE_FORWARDERS.pop(key, None)
+            if fwd is not None:
+                fwd.close()
+                closed += 1
+    return closed
 
 
 def chrome_proxy_cli_args(profile_name: str, auth_root: Optional[Path] = None) -> List[str]:
@@ -713,7 +825,7 @@ def chrome_proxy_cli_args(profile_name: str, auth_root: Optional[Path] = None) -
         return []
     local_url = ensure_local_proxy_forwarder(parsed, auth_root=auth_root)
     if not local_url:
-        return []
+        raise ProxyConfigError(f"Không khởi tạo được forwarder cho proxy {parsed.masked_label()}")
     return [
         f"--proxy-server={local_url}",
         "--proxy-bypass-list=127.0.0.1;localhost;<local>",
@@ -822,7 +934,7 @@ def get_requests_proxies_for_profile(profile_name: str, auth_root: Optional[Path
 
 def get_rate_bucket_for_profile(profile_name: str, auth_root: Optional[Path] = None) -> str:
     """Return independent rate-limit bucket key per exit proxy (or shared `_direct_ip` when unproxied)."""
-    parsed = get_account_proxy(profile_name, auth_root=auth_root)
+    parsed, _err = describe_account_proxy(profile_name, auth_root=auth_root)
     if parsed is None:
         return "_direct_ip"
     return parsed.rate_bucket_key()
@@ -844,6 +956,8 @@ def test_proxy_connectivity(
         else:
             raw = str(proxy_or_profile or "").strip()
             parsed = get_account_proxy(raw, auth_root=auth_root) or parse_proxy_spec(raw)
+    except ProxyConfigError as exc_cfg:
+        return {"ok": False, "error": str(exc_cfg)}
     except Exception as exc_p:
         return {"ok": False, "error": f"Sai định dạng Proxy: {exc_p}"}
 

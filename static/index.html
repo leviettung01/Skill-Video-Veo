@@ -4281,7 +4281,7 @@
 
             <div id="subLivePreviewStage"
               style="position:relative; width:100%; max-width:250px; margin:0 auto; aspect-ratio:9/16; border-radius:10px; overflow:hidden; border:2px solid rgba(251,191,36,0.5); background:#0f172a; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
-              <img id="imgSubLivePreviewBg" src="/api/media?path=projects%2F1736467481808438427%2Fv1-refimg.jpg"
+              <img id="imgSubLivePreviewBg" src="/api/media?path=Template%2FSubtitle_Templates%2Fsamples%2Fdefault_karaoke_gold.jpg"
                 style="width:100%; height:100%; object-fit:cover; display:block;" />
               <div id="subLivePreviewOverlayBox"
                 style="position:absolute; left:8px; right:8px; bottom:28px; display:flex; justify-content:center; align-items:center; pointer-events:none; text-align:center;">
@@ -6830,8 +6830,20 @@
       if (STATE.currentProjectId) {
         await loadProjectDetail(STATE.currentProjectId, isBackgroundPoll);
       } else if (STATE.projects.length > 0) {
-        await loadProjectDetail(STATE.projects[0].id, false);
+        const firstActiveOrReady = STATE.projects.find(p => !!p.is_running)
+          || STATE.projects.find(p => _isScriptedReadyProject(p))
+          || STATE.projects[0];
+        await loadProjectDetail(firstActiveOrReady.id, false);
       }
+    }
+
+    function _isScriptedReadyProject(p) {
+      if (!p || p.is_running) return false;
+      if ((p.done_products || 0) > 0) return false;
+      if ((p.deleted_finals_count || 0) > 0) return false;
+      const isFailed = (p.failed_products || 0) > 0 || String(p.live_status?.current_step_text || p.current_step_text || "").toLowerCase().includes("lỗi");
+      if (isFailed) return false;
+      return (p.total_products || 0) > 0 && !p.is_clean_new;
     }
 
     function _projectSortTs(p) {
@@ -6881,6 +6893,8 @@
         badgeHtml = `<span class="badge" style="background:rgba(239,68,68,0.16); color:#fca5a5; border:1px solid rgba(239,68,68,0.4);">❌ Lỗi</span>`;
       } else if (isCleanNew) {
         badgeHtml = `<span class="badge" style="background:rgba(6,182,212,0.18); color:#67e8f9; border:1px solid rgba(6,182,212,0.4);">🆕 SP Mới</span>`;
+      } else if (pct === 0 && tot > 0) {
+        badgeHtml = `<span class="badge" style="background:rgba(16,185,129,0.18); color:#6ee7b7; border:1px solid rgba(16,185,129,0.45);">📝 Chờ chạy (${tot} Video)</span>`;
       } else {
         badgeHtml = `<span class="badge" style="background:rgba(245,158,11,0.16); color:#fcd34d; border:1px solid rgba(245,158,11,0.38);">📦 Đang dở (${pct}%)</span>`;
       }
@@ -7028,11 +7042,13 @@
       const runningList = filtered.filter(p => !!p.is_running);
       const runningIds = new Set(runningList.map(p => p.id));
       const withVideos = filtered.filter(p => !runningIds.has(p.id) && (p.done_products || 0) > 0);
-      const erroredList = filtered.filter(p => !runningIds.has(p.id) && (p.done_products || 0) === 0 && ((p.failed_products || 0) > 0 || String(p.live_status?.current_step_text || "").toLowerCase().includes("lỗi")));
+      const erroredList = filtered.filter(p => !runningIds.has(p.id) && (p.done_products || 0) === 0 && ((p.failed_products || 0) > 0 || String(p.live_status?.current_step_text || p.current_step_text || "").toLowerCase().includes("lỗi")));
       const erroredIds = new Set(erroredList.map(p => p.id));
       const uploadedEmpty = filtered.filter(p => !runningIds.has(p.id) && !erroredIds.has(p.id) && (p.done_products || 0) === 0 && (p.deleted_finals_count || 0) > 0);
       const uploadedIds = new Set(uploadedEmpty.map(p => p.id));
       const queuedOrScripted = filtered.filter(p => !runningIds.has(p.id) && !erroredIds.has(p.id) && (p.done_products || 0) === 0 && !uploadedIds.has(p.id));
+      const scriptedReady = queuedOrScripted.filter(p => (p.total_products || 0) > 0 && !p.is_clean_new);
+      const emptyNew = queuedOrScripted.filter(p => !((p.total_products || 0) > 0 && !p.is_clean_new));
       const anyEmptyHasCache = uploadedEmpty.some(p => p.has_rendered_cache);
 
       let html = "";
@@ -7044,21 +7060,33 @@
           ${runningList.map(renderProjectItemCard).join("")}
         `;
       }
+
+      if (scriptedReady.length > 0) {
+        const readyCsv = scriptedReady.map(x => x.id).join(",");
+        html += `
+          <div style="font-size:10.5px; font-weight:800; color:#67e8f9; padding:6px 4px 6px 4px; ${runningList.length > 0 ? 'margin-top:6px; border-top:1px solid var(--border);' : ''} display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span>📝 MỚI TẠO KỊCH BẢN • CHỜ CHẠY (${scriptedReady.length})</span>
+            <button class="btn btn-xs btn-success" style="padding:2px 7px; font-size:9.5px; font-weight:800; flex-shrink:0;" onclick="runQueuedProjectsBatch('${readyCsv}')" title="Chạy đa luồng toàn bộ ${scriptedReady.length} dự án đã tạo kịch bản chờ chạy">🚀 Chạy Tất Cả (${scriptedReady.length})</button>
+          </div>
+          ${scriptedReady.map(renderProjectItemCard).join("")}
+        `;
+      }
+
       if (withVideos.length > 0) {
         html += `
-          <div style="font-size:10.5px; font-weight:700; color:#34d399; padding:6px 4px 6px 4px; display:flex; justify-content:space-between; align-items:center;">
-            <span>✅ DỰ ÁN ĐÃ CÓ VIDEO (${withVideos.length} dự án)</span>
+          <div style="font-size:10.5px; font-weight:700; color:#34d399; padding:8px 4px 6px 4px; ${(runningList.length > 0 || scriptedReady.length > 0) ? 'margin-top:6px; border-top:1px solid var(--border);' : ''} display:flex; justify-content:space-between; align-items:center;">
+            <span>✅ MỚI CHẠY / ĐÃ CÓ VIDEO (${withVideos.length} dự án)</span>
           </div>
           ${withVideos.map(renderProjectItemCard).join("")}
         `;
       }
 
-      if (queuedOrScripted.length > 0) {
+      if (emptyNew.length > 0) {
         html += `
-          <div style="font-size:10.5px; font-weight:700; color:#67e8f9; padding:10px 4px 6px 4px; margin-top:6px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:4px;">
-            <span>📝 ĐÃ TẠO KỊCH BẢN / CHỜ CHẠY (${queuedOrScripted.length} dự án)</span>
+          <div style="font-size:10.5px; font-weight:700; color:#94a3b8; padding:10px 4px 6px 4px; margin-top:6px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:4px;">
+            <span>🆕 DỰ ÁN TRỐNG / CHƯA TẠO KỊCH BẢN (${emptyNew.length})</span>
           </div>
-          ${queuedOrScripted.map(renderProjectItemCard).join("")}
+          ${emptyNew.map(renderProjectItemCard).join("")}
         `;
       }
 
@@ -7290,7 +7318,8 @@
         { code: "003", folder_name: "Đồ Ăn Vặt", name: "Đồ Ăn Vặt & Pha Chế UGC (Cận Cảnh & ASMR)" },
         { code: "004", folder_name: "Motion Control Video Fashion", name: "Video Thời Trang Biến Hình Theo Nhạc" },
         { code: "005", folder_name: "Nấu Ăn POV Storyboard", name: "Nấu Ăn POV · Tự Sinh Kịch Bản → Storyboard 2K → Video Final" },
-        { code: "006", folder_name: "Bien Hinh Thoi Trang", name: "Biến hình thời trang (Làm nông / Bán cá)" }
+        { code: "006", folder_name: "Bien Hinh Thoi Trang", name: "Biến hình thời trang (Làm nông / Bán cá)" },
+        { code: "007", folder_name: "Sức khoẻ_TPCN", name: "Sức Khoẻ • Đông Y • Thực Phẩm Chức Năng (Tư Vấn Chuyên Gia)" }
       ];
       const baseTplList = (STATE.videoTemplates && STATE.videoTemplates.length) ? [...STATE.videoTemplates] : [...defaultTplCatalog];
       defaultTplCatalog.forEach(dt => {
@@ -7331,6 +7360,7 @@
           ).join("");
 
       const healthScriptOptsList = [
+        ["heavy_raw_pair", "💥 Cặp đôi Hook Nặng Thô Tự Tin (2 Video)"],
         ["auto_diverse", "🎲 Đa dạng tự động (Đủ 6 kịch bản)"],
         ["all_no_cmt", "🎯 Chỉ Hook Trực Tiếp (Không CMT)"],
         ["all_with_cmt", "💬 Chỉ Rep CMT Postfully"],
@@ -7399,6 +7429,8 @@
       ).join("");
 
       const isProjRunning = !!(proj.live_status && proj.live_status.is_running) || (STATE.runningPipelines || []).some(r => r.pid === proj.id);
+      const readyBatchIds = (STATE.projects || []).filter(p => _isScriptedReadyProject(p)).map(p => p.id);
+      const readyBatchCsv = readyBatchIds.join(",");
       const hasFailedAny = allProds.some(p =>
         p.status === "failed" || p.status === "error" || !!(p.error_msg && String(p.error_msg).trim()) ||
         (p.scenes || []).some(s => !(s.status === "done" && s.video_path) && (s.status === "failed" || s.status === "error" || !!(s.error_msg || s.error)))
@@ -7441,6 +7473,7 @@
           ` : `
             ${hasFailedAny ? `<button class="btn btn-amber" style="font-weight:800;" onclick="retryProjectScene('${proj.id}', '', 0, '', true)" title="Chạy lại toàn bộ các phân cảnh đang bị lỗi">🔄 Retry Cảnh Lỗi</button>` : ''}
             <button class="btn btn-primary" onclick="runProjectBatch('${proj.id}', '')">▶ Chạy Đa Luồng</button>
+            ${readyBatchIds.length > 1 ? `<button class="btn btn-success" style="font-weight:800;" onclick="runQueuedProjectsBatch('${readyBatchCsv}')" title="Kích hoạt chạy đa luồng toàn bộ ${readyBatchIds.length} dự án đã tạo sẵn kịch bản đang chờ chạy">🚀 Chạy Cả ${readyBatchIds.length} SP Chờ</button>` : ''}
           `}
           <button class="btn btn-outline" style="border-color:rgba(239,68,68,0.45); color:#fca5a5;" onclick="deleteProject('${proj.id}')" title="Xoá dự án này khỏi Studio (nếu tạo nhầm hoặc không dùng nữa)">🗑️ Xoá Dự Án</button>
         </div>
@@ -8228,13 +8261,18 @@
           ? `<span class="badge" style="background:rgba(59,130,246,0.22);color:#93c5fd;border:1px solid rgba(96,165,250,0.45);font-size:10px;">🌐 Vids OK</span>`
           : "";
         const rawPxAttr = String(a.network_proxy || "").replace(/"/g, "&quot;");
+        // Proxy đã gán nhưng hỏng → tài khoản này sẽ DỪNG (không tự chạy bằng IP thật). Báo rõ thay vì hiện "Mạng gốc".
+        const pxErrText = String(a.proxy_error || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        const pxErrBadge = pxErrText
+          ? `<span class="badge" title="${pxErrText}" style="background:rgba(220,38,38,0.22);color:#fca5a5;border:1px solid rgba(248,113,113,0.55);font-size:10.5px;">⛔ Proxy lỗi — tài khoản tạm dừng</span>`
+          : "";
         return `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:7px 10px; background:#0b0f19; border:1px solid ${a.has_proxy ? 'rgba(20,184,166,0.45)' : 'rgba(59,130,246,0.3)'}; border-radius:8px;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="badge badge-done">✓ #${idx + 1}</span>
               <span style="font-size:12px; font-weight:700; color:#f8fafc;">${a.name || a.profile_name}</span>
               <code style="font-size:10.5px; color:#67e8f9;">${a.profile_name}</code>
-              ${pxBadge}
+              ${pxErrBadge || pxBadge}
               ${crBadge}
               ${vidsBadge}
             </div>
@@ -9633,12 +9671,58 @@
       await loadProjectDetail(projectId, false);
     }
 
+    async function runQueuedProjectsBatch(idsCsv) {
+      const ids = String(idsCsv || "").split(",").map(s => s.trim()).filter(Boolean);
+      if (!ids.length) return;
+      let res = STATE._noBatchIdsEndpoint
+        ? null
+        : await apiPost("/api/projects/run-batch-ids", { project_ids: ids });
+      if (!res || (!res.ok && String(res.error || "").match(/unknown endpoint|404|not found|không tìm thấy api/i))) {
+        STATE._noBatchIdsEndpoint = true;
+        let okCnt = 0;
+        let lastErr = "";
+        for (const pid of ids) {
+          const rOne = await apiPost("/api/projects/run", {
+            project_id: pid,
+            product_id: "",
+            template_name: "",
+            force_regenerate_prompts: false,
+            product_workers: 2,
+            scene_workers: 3,
+          });
+          if (rOne && rOne.ok) {
+            okCnt += 1;
+          } else if (rOne && rOne.error) {
+            lastErr = rOne.error;
+          }
+        }
+        if (okCnt > 0) {
+          res = { ok: true, message: `🚀 Đã kích hoạt chạy Đa Luồng cho ${okCnt}/${ids.length} dự án chờ chạy!` };
+        } else if (lastErr) {
+          res = { ok: false, error: lastErr };
+        }
+      }
+      if (res && res.ok) {
+        if (typeof toast === "function") toast(res.message || `🚀 Đã kích hoạt chạy ${ids.length} dự án!`, "ok");
+        ids.forEach(pid => { delete STATE.projectDetailsCache[pid]; });
+        STATE.renderedProjectSig = "";
+        await refreshAll(false);
+        if (ids.includes(STATE.currentProjectId)) {
+          await loadProjectDetail(STATE.currentProjectId, false);
+        } else if (ids[0]) {
+          await loadProjectDetail(ids[0], false);
+        }
+      } else if (res && res.error) {
+        alert("Lỗi: " + res.error);
+      }
+    }
+
     async function runProjectBatch(projectId, productId) {
       const proj = STATE.projectDetailsCache[projectId] || STATE.currentProject;
       const rawTpl = (STATE.studioSelectedTemplate && STATE.studioSelectedTemplate[projectId])
+        || (proj && proj.template_code)
         || document.getElementById("selStudioCenterTemplate")?.value
         || document.getElementById("selStudioToolbarTemplate")?.value
-        || (proj && proj.template_code)
         || "001";
       const tpl = String(rawTpl).replace(/^#/, "");
       if (tpl === "004" || (proj && proj.is_fashion_motion_project && !(STATE.studioSelectedTemplate && STATE.studioSelectedTemplate[projectId]))) {
@@ -9717,7 +9801,11 @@
         scene_workers: 3,
       });
       if (res && res.ok) {
-        if (res.message) alert(res.message);
+        if (typeof toast === "function") {
+          toast(res.message || `🚀 Đã kích hoạt chạy dự án ${projectId}!`, "ok");
+        } else if (res.message) {
+          alert(res.message);
+        }
         delete STATE.projectDetailsCache[projectId];
         STATE.renderedProjectSig = "";
         await refreshAll(false);

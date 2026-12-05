@@ -29,6 +29,14 @@ SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 WS_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, "..", ".."))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
+if WS_DIR not in sys.path:
+    sys.path.insert(0, WS_DIR)
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    WS_DIR = str(_get_ws_dir())
+except Exception:
+    pass
 try:
     import storage_paths as _sp
 except Exception:
@@ -421,6 +429,35 @@ def ensure_product_crawled(
     }
 
 
+def _index_final_videos_by_pid(fv_dir: str) -> dict:
+    """Quét `final_videos/` đúng 1 lần → {tiền tố tên file (chữ thường): [đường dẫn .mp4]}.
+
+    Tương đương `glob("<fv>/*/<pid>_*.mp4") + glob("<fv>/<pid>_*.mp4")` cho mọi pid, nhưng không phải
+    quét lại toàn bộ cây thư mục cho từng sản phẩm. File trong thư mục con xếp trước file ở gốc.
+    """
+    index: dict = {}
+    if not os.path.isdir(fv_dir):
+        return index
+    scan_dirs = []
+    try:
+        scan_dirs = sorted(e.path for e in os.scandir(fv_dir) if e.is_dir() and not e.name.startswith("."))
+    except OSError:
+        pass
+    for folder in scan_dirs + [fv_dir]:
+        try:
+            names = sorted(n for n in os.listdir(folder) if n.lower().endswith(".mp4"))
+        except OSError:
+            continue
+        for name in names:
+            low = name.lower()
+            fp = os.path.join(folder, name)
+            pos = low.find("_")
+            while pos > 0:
+                index.setdefault(low[:pos], []).append(fp)
+                pos = low.find("_", pos + 1)
+    return index
+
+
 def list_all_products_store() -> dict:
     """
     Trả về danh sách hợp nhất toàn bộ sản phẩm từ:
@@ -452,6 +489,7 @@ def list_all_products_store() -> dict:
             all_pids.append(pid)
 
     items = []
+    fv_index = None  # dựng 1 lần khi cần, dùng chung cho mọi sản phẩm
     for pid in all_pids:
         pdir = os.path.join(PROJECTS_DIR, pid)
         prod_img_dir = os.path.join(pdir, "product_images")
@@ -533,17 +571,17 @@ def list_all_products_store() -> dict:
         crawl_source = str(info_data.get("source") or r_item.get("source") or "")
 
         final_videos = []
-        if os.path.isdir(FINAL_VIDEOS_DIR):
-            seen_fv_names = set()
-            for pat_fv in (
-                os.path.join(FINAL_VIDEOS_DIR, "*", f"{pid}_*.mp4"),
-                os.path.join(FINAL_VIDEOS_DIR, f"{pid}_*.mp4"),
-            ):
-                for fp in sorted(glob.glob(pat_fv)):
-                    bname_fv = os.path.basename(fp).lower()
-                    if bname_fv not in seen_fv_names and os.path.isfile(fp) and os.path.getsize(fp) > 50000:
-                        seen_fv_names.add(bname_fv)
-                        final_videos.append(fp)
+        if fv_index is None:
+            fv_index = _index_final_videos_by_pid(FINAL_VIDEOS_DIR)
+        seen_fv_names = set()
+        for fp in fv_index.get(str(pid).lower(), ()):
+            bname_fv = os.path.basename(fp).lower()
+            try:
+                if bname_fv not in seen_fv_names and os.path.getsize(fp) > 50000:
+                    seen_fv_names.add(bname_fv)
+                    final_videos.append(fp)
+            except OSError:
+                continue
 
         primary_refs = prompts_data.get("primary_product_refs") or []
         primary_img_path = ""
@@ -809,7 +847,11 @@ def enqueue_or_spawn_mt_pipeline(pids: list, template_name: str = "Nhà Xưởng
 
         with open(first_log, "a", encoding="utf-8", errors="replace") as lf:
             proc = subprocess.Popen(
-                [sys.executable, "-u", runner_script, *to_schedule],
+                (
+                    [sys.executable, "--worker", "run_all_7_videos_mt", *to_schedule]
+                    if getattr(sys, "frozen", False)
+                    else [sys.executable, "-u", runner_script, *to_schedule]
+                ),
                 cwd=WS_DIR,
                 stdout=lf,
                 stderr=subprocess.STDOUT,

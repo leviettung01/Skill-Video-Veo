@@ -206,6 +206,7 @@ class RawCdpPage:
         self.mouse = _RawMouseStub(cdp)
         self.profile_name: str = context.profile_name
         self._init_scripts: List[str] = []
+        self._registered_scripts: set = set()  # đã đăng ký qua Page.addScriptToEvaluateOnNewDocument
         self._solver_lock = threading.RLock()
         self._solver_tid: Optional[str] = None
         self._solver_cdp: Optional[RawCdpSocket] = None
@@ -223,14 +224,49 @@ class RawCdpPage:
         except Exception:
             return ""
 
+    def _register_init_script(self, script: str) -> bool:
+        """Đăng ký script chạy ở ĐẦU mọi document mới (kể cả sau reload), giống Playwright `add_init_script`.
+
+        `Page.addScriptToEvaluateOnNewDocument` không cần `Runtime.enable`/`Page.enable` nên không lộ dấu vết CDP.
+        """
+        if not script:
+            return False
+        if script in self._registered_scripts:
+            return True
+        try:
+            res = self._cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": script})
+            if isinstance(res, dict) and res.get("error"):
+                return False
+            self._registered_scripts.add(script)
+            return True
+        except Exception:
+            return False
+
+    def _prepare_init_scripts(self) -> List[str]:
+        """Đăng ký mọi init script trước khi điều hướng; trả về các script KHÔNG đăng ký được (cần eval thủ công)."""
+        pending = []
+        for s in list(self._init_scripts) + list(self.context._init_scripts):
+            if not self._register_init_script(s):
+                pending.append(s)
+        return pending
+
+    def _eval_fallback_scripts(self, scripts: List[str]) -> None:
+        for s in scripts:
+            try:
+                self._cdp.eval_raw(s, await_promise=False)
+            except Exception:
+                pass
+
     def add_init_script(self, script: str) -> None:
         if script and script not in self._init_scripts:
             self._init_scripts.append(script)
+        self._register_init_script(script)
 
     def wait_for_timeout(self, ms: float) -> None:
         time.sleep(max(0.0, float(ms) / 1000.0))
 
     def goto(self, url: str, wait_until: str = "domcontentloaded", timeout: float = 45000) -> None:
+        fallback_scripts = self._prepare_init_scripts()
         self._cdp.call("Page.navigate", {"url": str(url)})
         deadline = time.monotonic() + max(5.0, float(timeout) / 1000.0)
         time.sleep(0.35)
@@ -247,13 +283,10 @@ class RawCdpPage:
             except Exception:
                 pass
             time.sleep(0.25)
-        for s in list(self._init_scripts) + list(self.context._init_scripts):
-            try:
-                self._cdp.eval_raw(s, await_promise=False)
-            except Exception:
-                pass
+        self._eval_fallback_scripts(fallback_scripts)
 
     def reload(self, wait_until: str = "domcontentloaded", timeout: float = 35000) -> None:
+        fallback_scripts = self._prepare_init_scripts()
         self._cdp.call("Page.reload", {"ignoreCache": False})
         deadline = time.monotonic() + max(5.0, float(timeout) / 1000.0)
         time.sleep(0.5)
@@ -265,6 +298,7 @@ class RawCdpPage:
             except Exception:
                 pass
             time.sleep(0.25)
+        self._eval_fallback_scripts(fallback_scripts)
 
     def wait_for_function(self, expression: str, timeout: float = 60000) -> None:
         deadline = time.monotonic() + max(2.0, float(timeout) / 1000.0)
@@ -462,6 +496,11 @@ class RawCdpContext:
     def add_init_script(self, script: str) -> None:
         if script and script not in self._init_scripts:
             self._init_scripts.append(script)
+        for pg in list(self.pages):
+            try:
+                pg._register_init_script(script)
+            except Exception:
+                pass
 
     def add_cookies(self, cookies: List[Dict[str, Any]]) -> None:
         if not self.pages or not cookies:
@@ -546,7 +585,6 @@ def launch_zero_runtime_enable_chrome_context(prof_name: str, profile_dir: str |
         f"--user-data-dir={pdir_abs}",
         "--profile-directory=Default",
         f"--remote-debugging-port={cdp_port}",
-        "--remote-allow-origins=*",
         "--no-first-run",
         "--no-default-browser-check",
         "--hide-crash-restore-bubble",
@@ -560,12 +598,10 @@ def launch_zero_runtime_enable_chrome_context(prof_name: str, profile_dir: str |
         "--window-position=110,65",
     ]
     if _apr is not None and prof_name:
-        try:
-            px_args = _apr.chrome_proxy_cli_args(prof_name)
-            if px_args:
-                cmd.extend(px_args)
-        except Exception:
-            pass
+        # Fail-closed: proxy đã gán mà hỏng → ProxyConfigError lan ra, không mở Chrome bằng IP thật.
+        px_args = _apr.chrome_proxy_cli_args(prof_name)
+        if px_args:
+            cmd.extend(px_args)
     cmd.append("about:blank")
 
     clean_env = os.environ.copy()

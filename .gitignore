@@ -77,3 +77,27 @@ Template/*/video mẫu/
 ảnh mẫu thumbnail/Tron_Bo_7_Anh_2K/Char_*
 ảnh mẫu thumbnail/Tron_Bo_7_Anh_2K/Outfit_*
 ảnh mẫu thumbnail/Tron_Bo_7_Anh_2K/_raw_*
+
+# graphify knowledge graph output
+graphify-out/
+
+# Cài đặt theo từng máy (bản mặc định nằm ở engine_settings.default.json)
+flow_final_pipeline/engine_settings.json
+# File sao lưu khi "Sắp xếp theo nhân vật" gặp trùng tên
+_duplicates_backup/
+# Cấu hình CLIProxy riêng từng máy (tự sinh bởi cliproxy_config.py)
+CLIProxy/config.yaml
+CLIProxy/management_key.txt
+*.bak_before_test_cleanup
+
+# Telegram bot token, runtime telemetry, local voice audition previews & local dev hooks
+flow_final_pipeline/telegram_config.json
+flow_final_pipeline/telegram_inbox.jsonl
+flow_final_pipeline/.tg_video_cache/
+flow_final_pipeline/voice_samples/duyet_voice_*/
+data/vids_quota_telemetry.json
+.claude/
+.mcp.json
+.gitattributes
+CLAUDE.md
+BIG_UPDATE_PLAN.md

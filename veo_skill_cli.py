@@ -40,6 +40,14 @@ _PIPELINE_SCRIPTS_DIR = SKILL_DIR / "flow_final_pipeline" / "scripts"
 for _inc_p in (SKILL_DIR, _PIPELINE_SCRIPTS_DIR):
     if str(_inc_p) not in sys.path:
         sys.path.insert(0, str(_inc_p))
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    SKILL_DIR = _get_ws_dir()
+    if str(SKILL_DIR) not in sys.path:
+        sys.path.insert(0, str(SKILL_DIR))
+except Exception:
+    pass
 
 try:
     import storage_paths as _sp
@@ -268,10 +276,23 @@ def _safe_read_project_json(pfile: Path) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _existing_project_file(project_id: str) -> Optional[Path]:
+    """Đường dẫn project.json để ĐỌC: không tạo thư mục, không cho ID thoát khỏi PROJECTS_DIR.
+
+    get_project_file() tạo thư mục ngay khi gọi, nên dùng nó để tra cứu sẽ sinh thư mục rỗng cho mọi ID lạ
+    (ví dụ ID cũ còn nhớ trong trình duyệt) và cho phép ID dạng "..\\x" trỏ ra ngoài thư mục dự án.
+    """
+    pid = str(project_id or "").strip()
+    if not pid or pid in (".", "..") or any(ch in pid for ch in '/\\:\x00'):
+        return None
+    return PROJECTS_DIR / pid / "project.json"
+
+
 def load_project(project_id_or_name: str) -> Optional[Dict[str, Any]]:
     with _STORE_LOCK:
-        direct_file = get_project_file(project_id_or_name)
-        if direct_file.is_file():
+        project_id_or_name = str(project_id_or_name or "")
+        direct_file = _existing_project_file(project_id_or_name)
+        if direct_file is not None and direct_file.is_file():
             res = _safe_read_project_json(direct_file)
             if res is not None:
                 return res
@@ -280,8 +301,8 @@ def load_project(project_id_or_name: str) -> Optional[Dict[str, Any]]:
         q = project_id_or_name.strip().lower()
         for item in idx:
             if item["id"].lower() == q or item["name"].lower() == q or item["id"].lower().startswith(q):
-                f = get_project_file(item["id"])
-                if f.is_file():
+                f = _existing_project_file(item["id"])
+                if f is not None and f.is_file():
                     res = _safe_read_project_json(f)
                     if res is not None:
                         return res
@@ -1203,29 +1224,56 @@ class MultiThreadSkillRunner:
                 raise RuntimeError("Không nhận được request_id từ Grok Video API")
 
             poll_url = f"{proxy}/v1/videos/{req_id}"
-            for _ in range(90):
+            poll_deadline = time.monotonic() + 12 * 60
+            net_errors = 0
+            last_net_err = ""
+            while time.monotonic() < poll_deadline:
                 time.sleep(8)
-                with self.gvt.make_httpx_client(timeout=30, target_url=poll_url) as client:
-                    r = client.get(poll_url, headers={"Authorization": f"Bearer {api_key}"})
-                    if r.status_code < 400:
-                        st_data = r.json()
-                        st = st_data.get("status", "")
-                        if st in ("succeeded", "completed", "done"):
-                            vurl = (
-                                st_data.get("url")
-                                or st_data.get("video_url")
-                                or (st_data.get("video", {}) or {}).get("url")
-                                or ((st_data.get("data") or [{}])[0]).get("url")
+                try:
+                    with self.gvt.make_httpx_client(timeout=30, target_url=poll_url) as client:
+                        r = client.get(poll_url, headers={"Authorization": f"Bearer {api_key}"})
+                    if r.status_code >= 400:
+                        if r.status_code in (401, 403, 404):
+                            raise RuntimeError(
+                                self.gvt._cliproxy_format_api_error(r.status_code, r.text, model, proxy)
                             )
-                            if vurl:
-                                with self.gvt.make_httpx_client(timeout=120, target_url=vurl) as dl:
-                                    vr = dl.get(vurl)
-                                    vr.raise_for_status()
-                                    Path(out_video).write_bytes(vr.content)
-                                return str(Path(out_video).resolve())
-                        elif st in ("failed", "error"):
-                            raise RuntimeError(f"Grok video job failed: {st_data}")
-            raise TimeoutError("Quá thời gian chờ tạo video Grok")
+                        continue  # 429/5xx: thử lại ở vòng sau
+                    st_data = r.json()
+                    net_errors = 0
+                except RuntimeError:
+                    raise
+                except Exception as poll_exc:
+                    # Lỗi mạng tạm thời / JSON hỏng: thử lại, chỉ bỏ cuộc sau 6 lần liên tiếp.
+                    net_errors += 1
+                    last_net_err = str(poll_exc)
+                    if net_errors >= 6:
+                        raise RuntimeError(f"Mất kết nối tới CLIProxy khi chờ video Grok: {last_net_err}") from poll_exc
+                    continue
+                st = str(st_data.get("status", "") or "").lower()
+                if st in ("succeeded", "completed", "done"):
+                    vurl = (
+                        st_data.get("url")
+                        or st_data.get("video_url")
+                        or (st_data.get("video", {}) or {}).get("url")
+                        or ((st_data.get("data") or [{}])[0]).get("url")
+                    )
+                    if not vurl:
+                        raise RuntimeError(f"Grok báo xong nhưng không trả link video: {str(st_data)[:300]}")
+                    dl_err = None
+                    for _dl_try in range(3):
+                        try:
+                            with self.gvt.make_httpx_client(timeout=120, target_url=vurl) as dl:
+                                vr = dl.get(vurl)
+                                vr.raise_for_status()
+                                Path(out_video).write_bytes(vr.content)
+                            return str(Path(out_video).resolve())
+                        except Exception as dl_exc:
+                            dl_err = dl_exc
+                            time.sleep(3)
+                    raise RuntimeError(f"Không tải được video Grok đã tạo xong: {dl_err}")
+                if st in ("failed", "error", "cancelled", "canceled"):
+                    raise RuntimeError(f"Grok video job failed: {str(st_data)[:400]}")
+            raise TimeoutError("Quá thời gian chờ tạo video Grok (12 phút)")
 
     def _concat_final_video(self, project_id: str, prod: Dict[str, Any]) -> str:
         out_dir = Path(prod["output_dir"])
@@ -1241,7 +1289,12 @@ class MultiThreadSkillRunner:
         safe_name = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in prod["product_name"])[:40]
         final_path = out_dir / f"FINAL_{safe_name}_{prod['id']}.mp4"
 
-        if len(video_paths) == 1 or not shutil.which("ffmpeg"):
+        if len(video_paths) > 1 and not shutil.which("ffmpeg"):
+            raise RuntimeError(
+                "Chưa cài FFmpeg nên không ghép được nhiều cảnh thành video final "
+                "(chạy Cai_Dat_May_Moi.bat hoặc cài FFmpeg rồi bấm chạy lại)."
+            )
+        if len(video_paths) == 1:
             shutil.copy2(video_paths[0], final_path)
             return str(final_path.resolve())
 
@@ -1265,25 +1318,42 @@ class MultiThreadSkillRunner:
             "-movflags", "+faststart",
             str(final_path),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
-        if res.returncode != 0 or not final_path.is_file():
-            # Fallback copy stream
+        _no_win = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=_no_win)
+        ok_concat = res.returncode == 0 and final_path.is_file() and final_path.stat().st_size > 1024
+        err_tail = "\n".join((res.stderr or "").strip().splitlines()[-6:])
+        if not ok_concat:
+            # Fallback copy stream (không mã hoá lại)
+            try:
+                final_path.unlink(missing_ok=True)
+            except OSError:
+                pass
             cmd_copy = [
                 "ffmpeg", "-y", "-f", "concat", "-safe", "0",
-                "-i", str(concat_list), "-c", "copy", str(final_path)
+                "-i", str(concat_list), "-c", "copy", "-movflags", "+faststart", str(final_path)
             ]
-            subprocess.run(cmd_copy, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+            res2 = subprocess.run(cmd_copy, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=_no_win)
+            ok_concat = res2.returncode == 0 and final_path.is_file() and final_path.stat().st_size > 1024
+            if not ok_concat:
+                err_tail = "\n".join((res2.stderr or "").strip().splitlines()[-6:]) or err_tail
 
-        if not final_path.is_file():
-            shutil.copy2(video_paths[0], final_path)
+        if not ok_concat:
+            # KHÔNG lấy cảnh 1 làm "video final": thà báo lỗi rõ còn hơn giao video thiếu cảnh mà vẫn ghi là xong.
+            try:
+                final_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise RuntimeError(
+                f"FFmpeg không ghép được {len(video_paths)} cảnh thành video final: {err_tail[-400:] or 'không rõ lỗi'}"
+            )
         try:
-            if _sp_cli is not None and Path(PROJECTS_DIR).resolve() == Path(_sp_cli.get_projects_dir()).resolve():
+            if _sp is not None and Path(PROJECTS_DIR).resolve() == Path(_sp.get_projects_dir()).resolve():
                 ck_cli = str(prod.get("character_key") or prod.get("character_id") or prod.get("char_v_code") or "").strip()
-                central_cli = Path(_sp_cli.get_final_video_output_path(final_path.name, char_key=ck_cli, pid=project_id))
+                central_cli = Path(_sp.get_final_video_output_path(final_path.name, char_key=ck_cli, pid=project_id))
                 shutil.copy2(final_path, central_cli)
                 return str(central_cli.resolve())
-        except Exception:
-            pass
+        except Exception as copy_exc:
+            append_project_log(project_id, f"⚠️ [{prod['product_name']}] Không copy được vào thư mục final_videos chung: {copy_exc}")
         return str(final_path.resolve())
 
     def run_single_product(self, project_id: str, product_id: str, max_scene_workers: Optional[int] = None) -> Dict[str, Any]:
@@ -1445,6 +1515,24 @@ class MultiThreadSkillRunner:
             append_project_log(project_id, f"❌ [{prod['product_name']}] Thất bại ở bước tạo video.")
             return load_project(project_id)
 
+        # Thiếu cảnh thì KHÔNG ghép: video final thiếu cảnh mà vẫn ghi "xong" là kết quả sai.
+        missing_scenes = [
+            int(s.get("scene_number", i + 1))
+            for i, s in enumerate(prod["scenes"])
+            if not (s.get("video_path") and Path(s["video_path"]).is_file())
+        ]
+        if missing_scenes:
+            miss_txt = ", ".join(str(n) for n in sorted(missing_scenes))
+            _update_state(lambda item: item.update({
+                "status": "failed",
+                "error_msg": f"Còn {len(missing_scenes)}/{len(prod['scenes'])} cảnh chưa có video (cảnh {miss_txt}). Bấm thử lại cảnh lỗi rồi ghép lại.",
+            }))
+            append_project_log(
+                project_id,
+                f"❌ [{prod['product_name']}] Chưa ghép Final vì thiếu video cảnh {miss_txt} — hãy thử lại các cảnh lỗi.",
+            )
+            return load_project(project_id)
+
         # ── BƯỚC 3: GHÉP VIDEO FINAL BẰNG FFMPEG ──
         prod = _update_state(lambda item: item.update({"status": "assembling"}))
         try:
@@ -1471,8 +1559,9 @@ class MultiThreadSkillRunner:
             _update_state(lambda item: item.update(upd))
             append_project_log(project_id, f"✅ [{prod['product_name']}] HOÀN TẤT VIDEO FINAL: {final_vid}")
         except Exception as e:
-            _update_state(lambda item: item.update({"status": "failed", "error_msg": f"Lỗi ghép video: {e}"}))
-            append_project_log(project_id, f"❌ [{prod['product_name']}] Lỗi ghép video final: {e}")
+            _concat_err = str(e)
+            _update_state(lambda item: item.update({"status": "failed", "error_msg": f"Lỗi ghép video: {_concat_err}"}))
+            append_project_log(project_id, f"❌ [{prod['product_name']}] Lỗi ghép video final: {_concat_err}")
 
         return load_project(project_id)
 

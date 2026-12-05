@@ -33,6 +33,7 @@ import asyncio
 import threading
 import uuid
 import hashlib
+import hmac
 import subprocess
 import urllib.parse
 import re
@@ -243,7 +244,8 @@ def record_diagnostic_error(
     with _DIAG_ERRORS_LOCK:
         _DIAG_ERRORS_RING.appendleft(entry)
         try:
-            log_dir = Path(__file__).resolve().parent / "logs"
+            _diag_dir_env = str(os.environ.get("SKILL_DIAG_LOG_DIR") or "").strip()
+            log_dir = Path(_diag_dir_env) if _diag_dir_env else Path(__file__).resolve().parent / "logs"
             log_dir.mkdir(parents=True, exist_ok=True)
             err_file = log_dir / "system_errors.jsonl"
             with open(err_file, "a", encoding="utf-8") as fh:
@@ -422,11 +424,24 @@ def _get_project_submit_lock(project_id: str):
         return lock
 
 
+def _resolve_workspace_root() -> Path:
+    """Thư mục dữ liệu của tool: cạnh file nguồn khi chạy từ source, cạnh file EXE khi chạy bản đóng gói."""
+    parent = Path(__file__).resolve().parent
+    if str(parent) not in sys.path:
+        sys.path.insert(0, str(parent))
+    try:
+        from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+        return _get_ws_dir()
+    except Exception:
+        return Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else parent
+
+
 def _resolve_initial_flow_project_id() -> str:
     env_pid = os.environ.get("FLOW_DEFAULT_PROJECT_ID", "").strip()
     if env_pid:
         return env_pid
-    base = Path(__file__).resolve().parent / "data" / "google_flow_grok"
+    base = _resolve_workspace_root() / "data" / "google_flow_grok"
     for fname in ("accounts.json", "Flow_nhieu_worker_accounts.json"):
         fp = base / fname
         if fp.is_file():
@@ -2036,7 +2051,7 @@ from PyQt6.QtWidgets import (
     QApplication, QBoxLayout, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QLabel, QPushButton, QComboBox, QTextEdit, QLineEdit,
     QSlider, QProgressBar, QScrollArea, QFrame, QStackedWidget, QStackedLayout,
-    QFileDialog, QMessageBox, QTabWidget, QCheckBox, QSplitter,
+    QFileDialog, QMessageBox, QTabWidget, QCheckBox, QSplitter, QListWidgetItem,
     QTableWidget, QTableWidgetItem, QHeaderView, QDialog, QSizePolicy,
     QInputDialog, QSpinBox, QDoubleSpinBox, QMenu, QGroupBox, QFormLayout, QToolButton,
     QRubberBand
@@ -2071,7 +2086,7 @@ except ImportError as _ev_err:
 # ═══════════════════════════════════════════════════════════════
 #  CẤU HÌNH & THƯ MỤC
 # ═══════════════════════════════════════════════════════════════
-APP_DIR       = Path(__file__).parent
+APP_DIR       = _resolve_workspace_root()
 CLIPROXY_DIR  = APP_DIR / "CLIProxy"
 CLIPROXY_EXE  = CLIPROXY_DIR / "cli-proxy-api.exe"
 from google_auth_store import (
@@ -4931,10 +4946,10 @@ class CaptchaBridge:
             or ""
         ).strip()
         if not auth:
+            # Client nội bộ không gửi header. Trang web lạ đã bị chặn từ trước bởi kiểm tra Origin/Host
+            # (`_guard` trong handler), nên ở đây chỉ còn tiến trình cục bộ / extension của tool.
             return True
-        if auth == self._bridge_secret or auth == "standalone_secret_initialized":
-            return True
-        return False
+        return hmac.compare_digest(str(auth), str(self._bridge_secret))
 
     def start(self, allow_remote: bool = False) -> bool:
         # Check if port is already listening
@@ -5015,26 +5030,48 @@ class CaptchaBridge:
 
         class _H(BaseHTTPRequestHandler):
             def log_message(self, *a): pass
+            def _cors(self):
+                # Chỉ trả CORS cho extension của tool / giao diện cục bộ — không còn `*` cho mọi trang web.
+                cors_origin = getattr(self, "_cors_origin", "")
+                if cors_origin:
+                    self.send_header("Access-Control-Allow-Origin", cors_origin)
+                    self.send_header("Vary", "Origin")
+                    self.send_header("Access-Control-Allow-Private-Network", "true")
+            def _guard(self) -> bool:
+                """Chặn trang web lạ gọi vào bridge (xin/chèn token captcha, đọc secret)."""
+                try:
+                    import local_request_guard as _lrg_b
+                except Exception:
+                    return True
+                ok_g, why_g, cors_g = _lrg_b.check_local_request(self.headers, enforce_local_host=not allow_remote)
+                self._cors_origin = cors_g
+                if ok_g:
+                    return True
+                bridge.log(f"⛔ [Bridge] Chặn request {self.command} {self.path} ({why_g})")
+                self._json({"error": "forbidden"}, 403)
+                return False
             def _json(self, d, code=200):
                 try:
                     b = json.dumps(d).encode()
                     self.send_response(code)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(b)))
-                    self.send_header("Access-Control-Allow-Origin", "*")
-                    self.send_header("Access-Control-Allow-Private-Network", "true")
+                    self._cors()
                     self.end_headers()
                     self.wfile.write(b)
                 except Exception:
                     pass
             def do_OPTIONS(self):
+                if not self._guard():
+                    return
                 self.send_response(200)
-                self.send_header("Access-Control-Allow-Origin", "*")
+                self._cors()
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type, x-local-auth")
-                self.send_header("Access-Control-Allow-Private-Network", "true")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, x-local-auth, x-bridge-secret")
                 self.end_headers()
             def do_GET(self):
+                if not self._guard():
+                    return
                 parsed = urllib.parse.urlparse(self.path)
                 path = parsed.path
                 params = urllib.parse.parse_qs(parsed.query)
@@ -5119,6 +5156,8 @@ class CaptchaBridge:
                     self._json({"error": "not found"}, 404)
                     
             def do_POST(self):
+                if not self._guard():
+                    return
                 path = urllib.parse.urlparse(self.path).path
                 length = int(self.headers.get("Content-Length", 0))
                 body = self.rfile.read(length) if length else b"{}"
@@ -5665,6 +5704,7 @@ def _sync_extension_flow_cookies(
 ) -> None:
     """Sync fresh Google/Flow cookies and session sent by LeVietTung_autoveo Extension into cookies/<profile>.json and AccountManager."""
     global _LAST_SYNCED_EXT_PROFILE
+    import google_flow_auth as _gfa
     try:
         has_sid = any(
             isinstance(c, dict) and c.get("name") in ("SID", "__Secure-1PSID", "OSID") and c.get("value")
@@ -6317,11 +6357,13 @@ class _FlowBrowserActor:
         }
         try:
             import account_proxy_router as _apr_ctx
+        except Exception:
+            _apr_ctx = None
+        if _apr_ctx is not None:
+            # Fail-closed: proxy đã gán mà hỏng → ProxyConfigError lan ra, không tạo context bằng IP thật.
             pw_px_fba = _apr_ctx.get_playwright_proxy_for_profile(profile_name, for_per_context_browser=True)
             if pw_px_fba:
                 ctx_kwargs["proxy"] = pw_px_fba
-        except Exception:
-            pass
         ctx = browser.new_context(**ctx_kwargs)
         try:
             inject_stealth_scripts(ctx)
@@ -6729,7 +6771,10 @@ def fetch_flow_model_options(auth_cookie: str = "", project_id: str = "", profil
             else:
                 disabled_video_groups.append(entry)
 
-        has_low_priority_lite = any(g["group_id"] == "veo_3_1_lite_low_priority" for g in video_groups)
+        has_low_priority_lite = any(
+            g["group_id"] == "veo_3_1_lite_low_priority" and bool(g.get("tiers"))
+            for g in (video_groups + disabled_video_groups)
+        )
         if prof:
             _ACCOUNT_LOW_PRIORITY_CACHE[prof] = has_low_priority_lite
             try:
@@ -7404,11 +7449,13 @@ async def _run_veo_flow_batchexecute(
     _acc_dedicated_px = ""
     try:
         import account_proxy_router as _apr_vfb
-        _px_vfb = _apr_vfb.get_account_proxy(_acct_key) if _acct_key else None
+    except Exception:
+        _apr_vfb = None
+    if _apr_vfb is not None and _acct_key:
+        # Fail-closed: proxy đã gán mà hỏng → ProxyConfigError lan ra, không gửi request bằng IP thật.
+        _px_vfb = _apr_vfb.get_account_proxy(_acct_key)
         if _px_vfb is not None:
             _acc_dedicated_px = _px_vfb.to_requests_url(remote_dns=True)
-    except Exception:
-        _acc_dedicated_px = ""
 
     proxy_for_flow = (
         _acc_dedicated_px
@@ -10540,8 +10587,10 @@ class GoogleTokenRefreshWorker(QThread):
                 def _prof_factory(timeout=12, target_url="", use_proxy=True, **kwargs):
                     return httpx.Client(timeout=timeout, follow_redirects=True, proxy=local_px, **kwargs)
                 return check_token(token, _prof_factory)
-        except Exception:
-            pass
+        except Exception as _px_exc:
+            if type(_px_exc).__name__ == "ProxyConfigError":
+                # Fail-closed: không kiểm tra token bằng IP thật khi proxy của tài khoản đang hỏng.
+                return False, f"proxy_config_error: {_px_exc}"
         return check_token(token, make_httpx_client)
 
     @staticmethod
@@ -10793,6 +10842,8 @@ class LoginWorker(QThread):
             self.status_sig.emit("🔑 Đang khởi động tiến trình đăng nhập...", "#0284c7")
             
             # Mở CLIProxy login ngầm, redirect stdout/stderr, bufsize=0
+            import cliproxy_config as _cpc
+            _cpc.ensure_cliproxy_config(CLIPROXY_DIR)
             process = subprocess.Popen(
                 [str(CLIPROXY_EXE), login_cmd, "-no-browser"],
                 cwd=str(CLIPROXY_DIR),
@@ -18672,6 +18723,8 @@ class GrokVideoApp(QMainWindow):
 
         try:
             if CLIPROXY_EXE.exists() and not self.proxy_process:
+                import cliproxy_config as _cpc
+                _cpc.ensure_cliproxy_config(CLIPROXY_DIR)
                 self.proxy_process = subprocess.Popen(
                     [str(CLIPROXY_EXE)],
                     cwd=str(CLIPROXY_DIR),
@@ -21887,7 +21940,7 @@ class GrokVideoApp(QMainWindow):
                 except Exception as e:
                     k_dict['status'] = 'fail'
                     msg = f"❌ Key {key[:8]}...: {e}"
-                from PyQt6.QtCore import QMetaObject, Qt
+                from PyQt6.QtCore import QMetaObject, Qt, Q_ARG
                 QMetaObject.invokeMethod(self, '_ts_on_key_test_result',
                     Qt.ConnectionType.QueuedConnection,
                     Q_ARG(str, msg))
@@ -24218,10 +24271,8 @@ class GrokVideoApp(QMainWindow):
         self.sb_log_txt.moveCursor(self.sb_log_txt.textCursor().MoveOperation.End)
 
     def show_role_skills_dialog(self):
-        if getattr(self, '_sb_roleskill_mode', False):
-            dialog = RoleSkillsMDDialog(self, self.proj_mgr)
-        else:
-            dialog = RoleSkillsDialog(self, self.proj_mgr)
+        # `RoleSkillsDialog` (bản cũ) không còn tồn tại → luôn dùng trình quản lý Role Skill .MD.
+        dialog = RoleSkillsMDDialog(self, self.proj_mgr)
         if dialog.exec():
             self._refresh_role_combo()
 
@@ -30375,6 +30426,8 @@ class GrokMultiLoginWorker(QThread):
             temp_profile.mkdir(parents=True, exist_ok=True)
             env["BROWSER_DATA_DIR"] = str(temp_profile)
             
+            import cliproxy_config as _cpc
+            _cpc.ensure_cliproxy_config(CLIPROXY_DIR)
             process = subprocess.Popen(
                 [str(CLIPROXY_EXE), "-xai-login", "-no-browser"],
                 cwd=str(CLIPROXY_DIR),

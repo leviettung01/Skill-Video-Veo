@@ -29,6 +29,15 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 if WS_DIR not in sys.path:
     sys.path.insert(0, WS_DIR)
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    WS_DIR = str(_get_ws_dir())
+    PIPELINE_DIR = os.path.join(WS_DIR, "flow_final_pipeline")
+    if WS_DIR not in sys.path:
+        sys.path.insert(0, WS_DIR)
+except Exception:
+    pass
 try:
     import account_proxy_router as _apr
 except Exception:
@@ -438,8 +447,9 @@ def list_available_flow_accounts() -> list:
                             if _apr is not None
                             else str(it.get("project_id") or it.get("proxy_url") or get_default_flow_project_id(prof))
                         )
-                        px_obj = _apr.get_account_proxy(prof) if _apr is not None else None
+                        px_obj, px_err = _apr.describe_account_proxy(prof) if _apr is not None else (None, "")
                         accounts.append({
+                            "proxy_error": px_err,
                             "name": name or f"Google_{prof}",
                             "profile_name": prof,
                             "google_email": str(it.get("google_email") or ""),
@@ -467,8 +477,9 @@ def list_available_flow_accounts() -> list:
                 prof = os.path.splitext(os.path.basename(fp))[0].split("@")[0].strip()
                 if prof and prof.lower() not in ("captcha_bridge_solver", "test_sbx") and prof not in seen_profiles and os.path.getsize(fp) > 100:
                     seen_profiles.add(prof)
-                    px_obj = _apr.get_account_proxy(prof) if _apr is not None else None
+                    px_obj, px_err = _apr.describe_account_proxy(prof) if _apr is not None else (None, "")
                     accounts.append({
+                        "proxy_error": px_err,
                         "name": f"Google_{prof}",
                         "profile_name": prof,
                         "google_email": "",
@@ -672,9 +683,16 @@ def load_engine_settings() -> dict:
     cfg["ffmpeg_threads_per_job"] = hw["recommended"]["ffmpeg_threads_per_job"]
 
     saved = {}
-    if os.path.isfile(ENGINE_SETTINGS_JSON):
+    # engine_settings.json là cài đặt riêng của từng máy (không nằm trong git / gói cài).
+    # Máy mới chưa có file này → dùng bản mặc định đi kèm tool (engine_settings.default.json).
+    _es_src = ENGINE_SETTINGS_JSON
+    if not os.path.isfile(_es_src):
+        _es_default = os.path.join(os.path.dirname(ENGINE_SETTINGS_JSON), "engine_settings.default.json")
+        if os.path.isfile(_es_default):
+            _es_src = _es_default
+    if os.path.isfile(_es_src):
         try:
-            with open(ENGINE_SETTINGS_JSON, "r", encoding="utf-8") as _f_es:
+            with open(_es_src, "r", encoding="utf-8") as _f_es:
                 raw_saved = json.load(_f_es)
             if isinstance(raw_saved, dict):
                 saved = raw_saved
@@ -1039,8 +1057,13 @@ def rebuild_project_final_videos_with_fx(
             scenes = sp_data.get("scenes") or []
             if not scenes or not all(os.path.isfile(os.path.join(pdir, s.get("file", ""))) for s in scenes):
                 continue
+            build_cmd = (
+                [sys.executable, "--worker", "build_final", sp]
+                if getattr(sys, "frozen", False)
+                else [sys.executable, build_script, sp]
+            )
             r = subprocess.run(
-                [sys.executable, build_script, sp],
+                build_cmd,
                 cwd=pdir,
                 capture_output=True,
                 text=True,
@@ -1472,6 +1495,39 @@ def get_project_live_progress(pid: str) -> dict:
     }
 
 
+_IDLE_PROGRESS_MEMO: dict = {}
+_IDLE_PROGRESS_TTL_SEC = 20.0
+
+
+def _project_progress_cached(entry: str, pdir: str) -> dict:
+    """Tiến độ của 1 dự án cho bảng "đang chạy".
+
+    Dự án đang chạy luôn được tính lại. Dự án đã dừng (không chạy, không có hoạt động gần đây) và file
+    trạng thái/log không đổi thì dùng lại kết quả trong 20 giây: màn hình chính hỏi danh sách này liên tục,
+    trước đây mỗi lần đều đọc lại log và dò file video của mọi dự án cũ.
+    """
+    stamp = []
+    for name in ("pipeline_status.json", "pipeline_run.log", "prompts.json"):
+        try:
+            st_f = os.stat(os.path.join(pdir, name))
+            stamp.append((st_f.st_mtime_ns, st_f.st_size))
+        except OSError:
+            stamp.append(None)
+    key = (pdir, tuple(stamp))
+    now = time.monotonic()
+    hit = _IDLE_PROGRESS_MEMO.get(entry)
+    if hit and hit[0] == key and hit[1] > now:
+        return dict(hit[2])
+    st = get_project_live_progress(entry)
+    if st.get("is_running") or st.get("recent_activity"):
+        _IDLE_PROGRESS_MEMO.pop(entry, None)
+    else:
+        if len(_IDLE_PROGRESS_MEMO) > 2000:
+            _IDLE_PROGRESS_MEMO.clear()
+        _IDLE_PROGRESS_MEMO[entry] = (key, now + _IDLE_PROGRESS_TTL_SEC, dict(st))
+    return st
+
+
 def list_all_running_pipelines() -> list:
     """Trả về danh sách tất cả các dự án đang chạy ngầm hoặc đang dở dang tiến trình (Basic, Thời trang #004, Nấu ăn #005)."""
     running = []
@@ -1510,7 +1566,7 @@ def list_all_running_pipelines() -> list:
             has_status = os.path.isfile(os.path.join(pdir, "pipeline_status.json"))
             if not has_status and not has_log:
                 continue
-            st = get_project_live_progress(entry)
+            st = _project_progress_cached(entry, pdir)
             is_incomplete_with_log = (
                 has_log
                 and st.get("total_variants", 0) > 0

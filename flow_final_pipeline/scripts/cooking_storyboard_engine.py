@@ -30,6 +30,14 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 for _p in (str(ROOT), str(SCRIPTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    ROOT = _get_ws_dir()
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+except Exception:
+    pass
 
 _LAUNCH_LOCK = threading.Lock()
 try:
@@ -859,11 +867,15 @@ def launch_stage(project_id, stage, profile='', project_uuid='', reviewed=False,
             'storyboards': f'🖼️ Đang mở Flow tạo Storyboard 2K trên tài khoản {resolved_profile}',
             'video': f'🎬 Đang tạo Video 8s 1080p qua {prov_badge} trên tài khoản {resolved_profile}',
         }[stage]
-        cmd_args = [
-            sys.executable, '-u', str(Path(__file__).resolve()),
+        _stage_args = [
             project_id, '--stage', stage, '--profile', resolved_profile, '--flow-project', resolved_uuid,
             '--video-provider', eff_provider,
         ]
+        cmd_args = (
+            [sys.executable, '--worker', 'cooking_storyboard_engine', *_stage_args]
+            if getattr(sys, 'frozen', False)
+            else [sys.executable, '-u', str(Path(__file__).resolve()), *_stage_args]
+        )
         with open(folder / 'cooking_run.log', 'a', encoding='utf-8') as log:
             proc = subprocess.Popen(
                 cmd_args,
@@ -1052,7 +1064,38 @@ def build_cooking_final_video(project_id, folder, manifest, save_cb=None):
     if want_subs:
         has_ass = _write_cooking_ass_subtitles(folder / ass_name, clips, effective_durations)
 
-    if has_ass:
+    vids_badge_abs = ""
+    if manifest.get('cover_vids_logo') is not False:
+        try:
+            import vids_watermark_badge as _vwb_ck
+            clip_abs_list = [str(folder / c['file']) for c in clips]
+            if (
+                bool(manifest.get('cover_vids_logo'))
+                or str(manifest.get('video_provider') or '').strip().lower() == 'google_vids'
+                or any(_vwb_ck.clip_has_vids_watermark(cp) for cp in clip_abs_list)
+            ):
+                b_style = str(manifest.get('vids_badge_style') or '').strip() or _vwb_ck.choose_vids_badge_style(str(project_id))
+                vids_badge_abs = _vwb_ck.ensure_vids_badge_png(b_style)
+        except Exception:
+            vids_badge_abs = ""
+
+    if vids_badge_abs:
+        badge_idx = len(clips)
+        inputs += ['-i', vids_badge_abs]
+        if has_ass:
+            filters.append(
+                f"{concat_inputs}concat=n={len(clips)}:v=1:a=1[vcat][a];"
+                f"[{badge_idx}:v]format=rgba[vbadge];"
+                f"[vcat][vbadge]overlay={_vwb_ck.BADGE_X}:{_vwb_ck.BADGE_Y}:eof_action=repeat[vcov];"
+                f"[vcov]ass={ass_name}[v]"
+            )
+        else:
+            filters.append(
+                f"{concat_inputs}concat=n={len(clips)}:v=1:a=1[vcat][a];"
+                f"[{badge_idx}:v]format=rgba[vbadge];"
+                f"[vcat][vbadge]overlay={_vwb_ck.BADGE_X}:{_vwb_ck.BADGE_Y}:eof_action=repeat[v]"
+            )
+    elif has_ass:
         filters.append(f"{concat_inputs}concat=n={len(clips)}:v=1:a=1[vcat][a];[vcat]ass={ass_name}[v]")
     else:
         filters.append(f"{concat_inputs}concat=n={len(clips)}:v=1:a=1[v][a]")

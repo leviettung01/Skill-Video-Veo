@@ -665,6 +665,9 @@ def _analyze_clip_subwindows_opencv(clip_path: str, dur: float, t1: float, t2: f
     if not clip_path or not os.path.exists(clip_path):
         return stats
     try:
+        import cv2
+        import numpy as np
+
         cap = cv2.VideoCapture(clip_path)
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
         if start_offset > 0.05:
@@ -1742,11 +1745,37 @@ def render_fashion_postprod_final_video(
         concat_inputs.append(f"[v{idx_v}]")
 
     n_vids = len(scene_video_paths)
-    filter_parts.append(f"{''.join(concat_inputs)}concat=n={n_vids}:v=1:a=0[vout]")
+    has_aud = bool(aud_src and os.path.exists(aud_src))
+    if has_aud:
+        cmd_final += ["-i", aud_src]
+
+    vids_badge_abs = ""
+    if manifest.get("cover_vids_logo") is not False:
+        try:
+            import vids_watermark_badge as _vwb_fa
+            if (
+                bool(manifest.get("cover_vids_logo"))
+                or str(manifest.get("generation_mode") or "").strip().lower() == "google_vids"
+                or any(_vwb_fa.clip_has_vids_watermark(sp) for sp in scene_video_paths)
+            ):
+                b_style = str(manifest.get("vids_badge_style") or "").strip() or _vwb_fa.choose_vids_badge_style(str(project_id_slug))
+                vids_badge_abs = _vwb_fa.ensure_vids_badge_png(b_style)
+        except Exception:
+            vids_badge_abs = ""
+
+    if vids_badge_abs:
+        badge_idx = n_vids + (1 if has_aud else 0)
+        cmd_final += ["-i", vids_badge_abs]
+        filter_parts.append(
+            f"{''.join(concat_inputs)}concat=n={n_vids}:v=1:a=0[vcat];"
+            f"[{badge_idx}:v:0]format=rgba[vbadge];"
+            f"[vcat][vbadge]overlay={_vwb_fa.BADGE_X}:{_vwb_fa.BADGE_Y}:eof_action=repeat[vout]"
+        )
+    else:
+        filter_parts.append(f"{''.join(concat_inputs)}concat=n={n_vids}:v=1:a=0[vout]")
     filter_complex_str = ";".join(filter_parts)
 
-    if aud_src and os.path.exists(aud_src):
-        cmd_final += ["-i", aud_src]
+    if has_aud:
         cmd_final += [
             "-filter_complex",
             filter_complex_str,

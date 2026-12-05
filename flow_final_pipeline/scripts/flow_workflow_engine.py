@@ -39,6 +39,15 @@ PIPELINE_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, ".."))
 WS_DIR = os.path.abspath(os.path.join(PIPELINE_DIR, ".."))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
+if WS_DIR not in sys.path:
+    sys.path.insert(0, WS_DIR)
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    WS_DIR = str(_get_ws_dir())
+    PIPELINE_DIR = os.path.join(WS_DIR, "flow_final_pipeline")
+except Exception:
+    pass
 try:
     import storage_paths as _sp
 except Exception:

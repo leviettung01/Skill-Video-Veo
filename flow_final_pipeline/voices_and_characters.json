@@ -503,6 +503,68 @@
         "Đông y"
       ],
       "description": "Giọng Nam Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
+    },
+    "v14_nv10_nam_bac_trung_nien": {
+      "key": "v14_nv10_nam_bac_trung_nien",
+      "name": "Mẫu 004 • Nam Bắc Trung Niên Trầm Ấm Điềm Đạm (Chuẩn Sức Khoẻ NV10)",
+      "voice_id": "",
+      "native_omni_voice": true,
+      "flow_slug": "",
+      "gender": "male",
+      "region": "north",
+      "region_label": "Miền Bắc (Hà Nội)",
+      "tone_style": "trustworthy_expert",
+      "tone_label": "🛡️ Uy tín • Tư vấn Sức Khoẻ & TPCN",
+      "speed_wpm": "46-50 âm tiết / 10s (Tự Nhiên Chuẩn Mẫu Sức Khoẻ)",
+      "sample_url": "",
+      "sample_vn_file": "voice_samples/v03_nv8_tu_nhien_mau003_flow.mp3",
+      "sample_dialogue_vn": "Các bác lưu ý kiểm tra kỹ thành phần trên bao bì và duy trì đều đặn mỗi ngày để hỗ trợ cơ thể từ bên trong nhé.",
+      "flow_synced": true,
+      "owner_profile": "flow_acc_9",
+      "account_voice_ids": {},
+      "voice_prompt_en": "Middle-aged Vietnamese male traditional herbal and health wellness consultant (around 49-50 years old), warm, resonant, calm, authoritative and deeply trustworthy low-mid baritone chest voice, clear natural Northern Vietnamese (standard Hanoi accent) pronunciation, empathetic Eastern-Western family wellness advisor delivery, conversational and reassuring tone as if advising family members directly across a wooden tea table, brisk engaging speaking pace (46-50 syllables per 10 seconds) with crisp Vietnamese consonants and accurate tonal contours, smooth connected prosody across sentence clauses without abrupt drops or pauses. Keep the exact same 49-year-old middle-aged male voice, resonant baritone pitch, Hanoi accent, loudness, brisk speed and warm consultative style across every clip. No announcer voice, no shouting, no hype flash-sale screaming, no female resonance, no high-pitched voice, no English accent, no robotic delivery.",
+      "dialect_markers_vn": "các bác ơi, các anh chị nhé, đấy ạ, dùng đều đặn mỗi ngày",
+      "recommended_templates": [
+        "007"
+      ],
+      "recommended_categories": [
+        "Sức khoẻ",
+        "TPCN",
+        "Trà thảo mộc",
+        "Đông y"
+      ],
+      "description": "Mẫu 004 • Nam Bắc Trung Niên Trầm Ấm Điềm Đạm (Chuẩn Sức Khoẻ NV10)"
+    },
+    "v15_nv11_nam_bac_trung_nien": {
+      "key": "v15_nv11_nam_bac_trung_nien",
+      "name": "Mẫu 005 • Nam Bắc Trung Niên Gần Gũi Minh Bạch (Chuẩn Sức Khoẻ NV11)",
+      "voice_id": "",
+      "native_omni_voice": true,
+      "flow_slug": "",
+      "gender": "male",
+      "region": "north",
+      "region_label": "Miền Bắc (Hà Nội)",
+      "tone_style": "trustworthy_expert",
+      "tone_label": "🛡️ Uy tín • Tư vấn Sức Khoẻ & TPCN",
+      "speed_wpm": "46-50 âm tiết / 10s (Tự Nhiên Chuẩn Mẫu Sức Khoẻ)",
+      "sample_url": "",
+      "sample_vn_file": "voice_samples/v03_nv8_tu_nhien_mau003_flow.mp3",
+      "sample_dialogue_vn": "Các bác lưu ý kiểm tra kỹ thành phần trên bao bì và duy trì đều đặn mỗi ngày để hỗ trợ cơ thể từ bên trong nhé.",
+      "flow_synced": true,
+      "owner_profile": "flow_acc_9",
+      "account_voice_ids": {},
+      "voice_prompt_en": "Middle-aged Vietnamese male family health and nutrition supplement consultant (around 45 years old), clear, warm, candid, articulate and deeply trustworthy mid-baritone chest voice, natural Northern Vietnamese (standard Hanoi accent) pronunciation, relatable neighborly wellness advisor delivery, conversational and reassuring tone as if explaining health ingredients clearly to family members across a wooden tea table, brisk engaging speaking pace (47-51 syllables per 10 seconds) with crisp Vietnamese consonants and accurate tonal contours, smooth connected prosody across sentence clauses without abrupt drops or pauses. Keep the exact same 45-year-old middle-aged male voice, mid-baritone pitch, Hanoi accent, loudness, brisk speed and warm consultative style across every clip. No announcer voice, no shouting, no hype flash-sale screaming, no female resonance, no high-pitched voice, no English accent, no robotic delivery.",
+      "dialect_markers_vn": "các bác ơi, các anh chị nhé, đấy ạ, dùng đều đặn mỗi ngày",
+      "recommended_templates": [
+        "007"
+      ],
+      "recommended_categories": [
+        "Sức khoẻ",
+        "TPCN",
+        "Trà thảo mộc",
+        "Đông y"
+      ],
+      "description": "Mẫu 005 • Nam Bắc Trung Niên Gần Gũi Minh Bạch (Chuẩn Sức Khoẻ NV11)"
     }
   },
   "characters": {
@@ -683,6 +745,48 @@
       "sheet_template_id": "sheet_6panel_studio",
       "ref_image_file": "characters/nv9_ref.jpg",
       "subtitle": "Tóc buộc thấp thanh lịch • Sơ mi đời thường"
+    },
+    "nv10": {
+      "key": "nv10",
+      "name": "Nam Trung Niên Tư Vấn Đông Y & Thảo Dược (NV10)",
+      "appearance_en": "trustworthy warm approachable 49-year-old middle-aged Northern Vietnamese male traditional herbal and health supplement consultant with wholesome square-oval masculine Vietnamese facial features, kind intelligent dark-brown eyes with natural crow's feet laugh lines, realistic masculine skin texture with visible pores, neat side-swept short black hair with subtle natural silver-grey strands at the temples, wearing a crisp warm ivory-beige linen-cotton short-sleeve collared button-down casual shirt, classic silver wristwatch, clean natural hands with no tattoos, seated or standing calmly behind a consultation table",
+      "ref_image_file": "characters/nv10_ref.jpg",
+      "enabled": true,
+      "videos_per_character": 1,
+      "lock_voice_to_character": true,
+      "default_voice": "v14_nv10_nam_bac_trung_nien",
+      "voice_id": "",
+      "voice_name": "Mẫu 004 • Nam Bắc Trung Niên Trầm Ấm Điềm Đạm (Chuẩn Sức Khoẻ NV10)",
+      "voice_region": "north",
+      "voice_gender": "male",
+      "voice_tone": "trustworthy_expert",
+      "voice_prompt_en": "Middle-aged Vietnamese male traditional herbal and health wellness consultant (around 49-50 years old), warm, resonant, calm, authoritative and deeply trustworthy low-mid baritone chest voice, clear natural Northern Vietnamese (standard Hanoi accent) pronunciation, empathetic Eastern-Western family wellness advisor delivery, conversational and reassuring tone as if advising family members directly across a wooden tea table, brisk engaging speaking pace (46-50 syllables per 10 seconds) with crisp Vietnamese consonants and accurate tonal contours, smooth connected prosody across sentence clauses without abrupt drops or pauses. Keep the exact same 49-year-old middle-aged male voice, resonant baritone pitch, Hanoi accent, loudness, brisk speed and warm consultative style across every clip. No announcer voice, no shouting, no hype flash-sale screaming, no female resonance, no high-pitched voice, no English accent, no robotic delivery.",
+      "preferred_image_model": "nano_banana",
+      "sheet_template_id": "sheet_6panel_studio",
+      "subtitle": "Nam Trung Niên 49 Tuổi • Sơ Mi Kem Đời Thường (Chuẩn Sức Khoẻ)",
+      "native_omni_voice": true,
+      "owner_profile": "flow_acc_9"
+    },
+    "nv11": {
+      "key": "nv11",
+      "name": "Nam Trung Niên Chuyên Gia Sức Khoẻ Gia Đình (NV11)",
+      "appearance_en": "intelligent friendly relatable 45-year-old middle-aged Northern Vietnamese male family health and nutrition supplement advisor with balanced oval-rectangular masculine Vietnamese facial features, wearing thin lightweight dark-gunmetal rectangular eyeglasses with crystal-clear anti-reflective lenses (zero glare over warm dark eyes), warm reassuring smile, realistic masculine skin texture with visible pores, neat short tapered side-parted black hair, wearing a crisp sage-olive green short-sleeve collared polo shirt, classic stainless-steel wristwatch, clean natural hands with no tattoos, seated or standing calmly behind a consultation table",
+      "ref_image_file": "characters/nv11_ref.jpg",
+      "enabled": true,
+      "videos_per_character": 1,
+      "lock_voice_to_character": true,
+      "default_voice": "v15_nv11_nam_bac_trung_nien",
+      "voice_id": "",
+      "voice_name": "Mẫu 005 • Nam Bắc Trung Niên Gần Gũi Minh Bạch (Chuẩn Sức Khoẻ NV11)",
+      "voice_region": "north",
+      "voice_gender": "male",
+      "voice_tone": "trustworthy_expert",
+      "voice_prompt_en": "Middle-aged Vietnamese male family health and nutrition supplement consultant (around 45 years old), clear, warm, candid, articulate and deeply trustworthy mid-baritone chest voice, natural Northern Vietnamese (standard Hanoi accent) pronunciation, relatable neighborly wellness advisor delivery, conversational and reassuring tone as if explaining health ingredients clearly to family members across a wooden tea table, brisk engaging speaking pace (47-51 syllables per 10 seconds) with crisp Vietnamese consonants and accurate tonal contours, smooth connected prosody across sentence clauses without abrupt drops or pauses. Keep the exact same 45-year-old middle-aged male voice, mid-baritone pitch, Hanoi accent, loudness, brisk speed and warm consultative style across every clip. No announcer voice, no shouting, no hype flash-sale screaming, no female resonance, no high-pitched voice, no English accent, no robotic delivery.",
+      "preferred_image_model": "nano_banana",
+      "sheet_template_id": "sheet_6panel_studio",
+      "subtitle": "Nam Trung Niên 45 Tuổi • Kính Gọng Mảnh & Áo Polo Xanh Rêu (Chuẩn Sức Khoẻ)",
+      "native_omni_voice": true,
+      "owner_profile": "flow_acc_9"
     }
   },
   "custom_voices": [
@@ -901,6 +1005,30 @@
       "account_voice_ids": {},
       "project_id": "7f17875b-4450-40a4-9362-d504f82eda57",
       "description": "Giọng Nam Miền Bắc (Hà Nội) — 🛡️ Uy tín • Tư vấn Xưởng & QC"
+    },
+    {
+      "key": "v14_nv10_nam_bac_trung_nien",
+      "voice_id": "",
+      "name": "Mẫu 004 • Nam Bắc Trung Niên Trầm Ấm Điềm Đạm (Chuẩn Sức Khoẻ NV10)",
+      "gender": "male",
+      "region": "north",
+      "flow_slug": "",
+      "owner_profile": "flow_acc_9",
+      "account_voice_ids": {},
+      "project_id": "7f17875b-4450-40a4-9362-d504f82eda57",
+      "description": "Mẫu 004 • Nam Bắc Trung Niên Trầm Ấm Điềm Đạm (Chuẩn Sức Khoẻ NV10)"
+    },
+    {
+      "key": "v15_nv11_nam_bac_trung_nien",
+      "voice_id": "",
+      "name": "Mẫu 005 • Nam Bắc Trung Niên Gần Gũi Minh Bạch (Chuẩn Sức Khoẻ NV11)",
+      "gender": "male",
+      "region": "north",
+      "flow_slug": "",
+      "owner_profile": "flow_acc_9",
+      "account_voice_ids": {},
+      "project_id": "7f17875b-4450-40a4-9362-d504f82eda57",
+      "description": "Mẫu 005 • Nam Bắc Trung Niên Gần Gũi Minh Bạch (Chuẩn Sức Khoẻ NV11)"
     }
   ]
 }

@@ -17,6 +17,14 @@ from PIL import Image, ImageOps
 
 import sys as _sys_te
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in _sys_te.path:
+    _sys_te.path.insert(0, str(ROOT))
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    ROOT = _get_ws_dir()
+except Exception:
+    pass
 _SCRIPTS_TE = str(Path(__file__).resolve().parent)
 if _SCRIPTS_TE not in _sys_te.path:
     _sys_te.path.insert(0, _SCRIPTS_TE)

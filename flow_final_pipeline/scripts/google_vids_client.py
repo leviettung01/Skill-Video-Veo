@@ -278,8 +278,9 @@ def load_cookie_jar(cookie_json_path: pathlib.Path) -> Tuple[urllib.request.Open
         local_px = _apr_vids.ensure_local_proxy_forwarder(cookie_json_path.stem)
         if local_px:
             handlers.insert(0, urllib.request.ProxyHandler({"http": local_px, "https": local_px}))
-    except Exception:
-        pass
+    except Exception as _px_exc:
+        if type(_px_exc).__name__ == "ProxyConfigError":
+            raise  # fail-closed: không gọi Google Vids bằng IP thật khi proxy của tài khoản đang hỏng
     opener = urllib.request.build_opener(*handlers)
     opener.addheaders = [
         ("User-Agent", DEFAULT_UA),
@@ -1080,6 +1081,11 @@ class GoogleVidsClient:
                     tmp_out = out_path.with_suffix(f".vids_{os.getpid()}_{random.randint(1000,9999)}.tmp")
                     tmp_out.write_bytes(mp4_bytes)
                     os.replace(str(tmp_out), str(out_path))
+                    if ar_res_enum not in (1, 5):
+                        try:
+                            pathlib.Path(str(out_path) + ".vids_wm").write_text("1", encoding="utf-8")
+                        except OSError:
+                            pass
 
                     return {
                         "ok": True,

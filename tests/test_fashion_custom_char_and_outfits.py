@@ -2,6 +2,7 @@
 import base64
 import io
 import os
+import shutil
 import sys
 import unittest
 from PIL import Image
@@ -24,7 +25,66 @@ def _make_dummy_png_base64(color=(220, 40, 90), size=(600, 900)) -> str:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+_QA_PROJECT_SLUG = "qa_custom_fashion_test"
+
+
+def _snapshot_bytes(path: str):
+    try:
+        with open(path, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def _restore_bytes(path: str, data) -> None:
+    try:
+        if data is None:
+            if os.path.isfile(path):
+                os.remove(path)
+        else:
+            with open(path, "wb") as fh:
+                fh.write(data)
+    except OSError:
+        pass
+
+
+def _list_files(folder: str) -> set:
+    try:
+        return {f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f))}
+    except OSError:
+        return set()
+
+
 class TestFashionCustomCharAndOutfits(unittest.TestCase):
+    """Test này gọi API upload thật của engine → phải trả thư viện thời trang của người dùng về nguyên trạng."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._uploads_dir = os.path.join(fmce.FASHION_STUDIO_DIR, "_custom_uploads")
+        cls._global_cache = os.path.join(fmce.FASHION_STUDIO_DIR, "_global_flow_asset_cache.json")
+        cls._qa_proj_dir = os.path.join(fmce.FASHION_STUDIO_DIR, _QA_PROJECT_SLUG)
+        cls._snap_library = _snapshot_bytes(fmce.CUSTOM_FASHION_LIBRARY_JSON)
+        cls._snap_cache = _snapshot_bytes(cls._global_cache)
+        cls._snap_demo_files = _list_files(fmce.DEMO_ASSETS_DIR)
+        cls._snap_upload_files = _list_files(cls._uploads_dir)
+        cls._uploads_dir_existed = os.path.isdir(cls._uploads_dir)
+        cls._qa_proj_existed = os.path.isdir(cls._qa_proj_dir)
+
+    @classmethod
+    def tearDownClass(cls):
+        _restore_bytes(fmce.CUSTOM_FASHION_LIBRARY_JSON, cls._snap_library)
+        _restore_bytes(cls._global_cache, cls._snap_cache)
+        for folder, before in ((fmce.DEMO_ASSETS_DIR, cls._snap_demo_files), (cls._uploads_dir, cls._snap_upload_files)):
+            for fn in _list_files(folder) - before:
+                try:
+                    os.remove(os.path.join(folder, fn))
+                except OSError:
+                    pass
+        if not cls._uploads_dir_existed and os.path.isdir(cls._uploads_dir) and not os.listdir(cls._uploads_dir):
+            shutil.rmtree(cls._uploads_dir, ignore_errors=True)
+        if not cls._qa_proj_existed:
+            shutil.rmtree(cls._qa_proj_dir, ignore_errors=True)
+
     def test_01_library_includes_all_characters_with_own_bg(self):
         lib = fmce.list_fashion_characters_and_outfits_library()
         chars = lib.get("characters", [])

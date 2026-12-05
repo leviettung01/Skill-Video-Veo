@@ -4,6 +4,7 @@ No Qt dependency. Callers own the profile lock. Secrets never enter diagnostics.
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
@@ -503,13 +504,15 @@ def launch_options(root, name, headless):
     per_acc_proxy_set = False
     try:
         import account_proxy_router as _apr
+    except Exception:
+        _apr = None
+    if _apr is not None:
+        # Fail-closed: proxy đã gán mà hỏng → ProxyConfigError lan ra, không mở Chrome bằng IP thật.
         pw_px = _apr.get_playwright_proxy_for_profile(name, auth_root=Path(root))
         if pw_px:
             options['proxy'] = pw_px
             options['args'] = list(options.get('args') or []) + list(_apr.WEBRTC_PROTECTION_ARGS)
             per_acc_proxy_set = True
-    except Exception:
-        pass
     if not per_acc_proxy_set:
         try:
             from proxy_manager import _global_proxy_manager
@@ -1269,12 +1272,14 @@ def native_login_command(executable, profile_dir, auth_root=None):
     ]
     try:
         import account_proxy_router as _apr
+    except Exception:
+        _apr = None
+    if _apr is not None:
+        # Fail-closed: proxy đã gán mà hỏng → ProxyConfigError lan ra, không mở Chrome bằng IP thật.
         eff_root = Path(auth_root).resolve() if auth_root else pdir.parent.parent.resolve()
         px_args = _apr.chrome_proxy_cli_args(pdir.name, auth_root=eff_root)
         if px_args:
             cmd.extend(px_args)
-    except Exception:
-        pass
     cmd.append(FLOW_HOME)
     return cmd
 

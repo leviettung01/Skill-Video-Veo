@@ -11,12 +11,22 @@ import os
 import re
 import shutil
 import sys
+import time
 import uuid
 from pathlib import Path
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 PIPELINE_DIR = os.path.abspath(os.path.join(SCRIPTS_DIR, ".."))
 WS_DIR = os.path.abspath(os.path.join(PIPELINE_DIR, ".."))
+if WS_DIR not in sys.path:
+    sys.path.insert(0, WS_DIR)
+try:  # Bản đóng gói (EXE) tách thư mục dữ liệu khỏi mã nguồn qua runtime_bootstrap; chạy từ source không có module này.
+    from runtime_bootstrap import get_workspace_dir as _get_ws_dir
+
+    WS_DIR = str(_get_ws_dir())
+    PIPELINE_DIR = os.path.join(WS_DIR, "flow_final_pipeline")
+except Exception:
+    pass
 ENGINE_SETTINGS_JSON = os.path.join(PIPELINE_DIR, "engine_settings.json")
 
 
@@ -33,12 +43,101 @@ def normalize_output_root(raw: str) -> str:
     return os.path.abspath(os.path.expanduser(s))
 
 
-def get_configured_output_root(settings_path: str = "") -> str:
-    env_root = normalize_output_root(os.environ.get("SKILL_OUTPUT_ROOT_DIR", ""))
-    if env_root:
-        return "" if _same_path(env_root, WS_DIR) else env_root
+_UNUSABLE_ROOT_WARNED = set()
 
+
+def is_output_root_usable(path: str) -> bool:
+    """True nếu thư mục output tồn tại hoặc tạo được (ổ đĩa/thư mục cha có thật).
+
+    Chặn trường hợp cài đặt mang từ máy khác sang (vd `F:\\...` trên máy không có ổ F:)."""
+    p = normalize_output_root(path)
+    if not p:
+        return False
+    if os.path.isdir(p):
+        return True
+    probe = os.path.dirname(p)
+    while probe and not os.path.isdir(probe):
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return False
+        probe = parent
+    return bool(probe) and os.access(probe, os.W_OK)
+
+
+def _usable_or_default(root: str) -> str:
+    if not root or is_output_root_usable(root):
+        return root
+    if root not in _UNUSABLE_ROOT_WARNED:
+        _UNUSABLE_ROOT_WARNED.add(root)
+        print(f"[storage_paths] ⚠️ Thư mục output '{root}' không dùng được trên máy này → dùng thư mục mặc định của tool.", flush=True)
+    return ""
+
+
+_OUTPUT_ROOT_MEMO: dict = {}
+_OUTPUT_ROOT_MEMO_TTL_SEC = 2.0
+_SUBDIR_MEMO: dict = {}
+_SUBDIR_MEMO_TTL_SEC = 2.0
+
+
+def _file_stamp(path: str) -> tuple:
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (0, -1)
+
+
+def get_configured_output_root(settings_path: str = "") -> str:
+    """Thư mục output người dùng cấu hình ("" = dùng thư mục tool).
+
+    Kết quả được nhớ theo (biến môi trường, dấu thời gian file cài đặt) trong tối đa 2 giây: các màn hình
+    tổng quan gọi hàm này hàng trăm lần mỗi request, trước đây mỗi lần đều mở và parse lại file JSON.
+    """
     cfg_path = settings_path or ENGINE_SETTINGS_JSON
+    env_raw = os.environ.get("SKILL_OUTPUT_ROOT_DIR", "")
+    memo_key = (cfg_path, env_raw, WS_DIR)
+    now = time.monotonic()
+    hit = _OUTPUT_ROOT_MEMO.get(memo_key)
+    if hit and hit[0] > now and hit[1] == _file_stamp(cfg_path):
+        return hit[2]
+    stamp = _file_stamp(cfg_path)
+    value = _read_configured_output_root(cfg_path, env_raw)
+    if len(_OUTPUT_ROOT_MEMO) > 64:
+        _OUTPUT_ROOT_MEMO.clear()
+    _OUTPUT_ROOT_MEMO[memo_key] = (now + _OUTPUT_ROOT_MEMO_TTL_SEC, stamp, value)
+    return value
+
+
+def _list_subdirs(root: str) -> list:
+    """[(tên thư mục con, đường dẫn)] của `root`, nhớ 2 giây (tránh quét lại thư mục cho từng file cần tìm)."""
+    now = time.monotonic()
+    hit = _SUBDIR_MEMO.get(root)
+    if hit and hit[0] > now:
+        return hit[1]
+    subdirs = []
+    try:
+        for entry in os.scandir(root):
+            if entry.is_dir():
+                subdirs.append((entry.name, entry.path))
+    except OSError:
+        pass
+    if len(_SUBDIR_MEMO) > 64:
+        _SUBDIR_MEMO.clear()
+    _SUBDIR_MEMO[root] = (now + _SUBDIR_MEMO_TTL_SEC, subdirs)
+    return subdirs
+
+
+def clear_path_caches() -> None:
+    """Xoá bộ nhớ đệm đường dẫn (gọi sau khi đổi thư mục output hoặc trong test)."""
+    _OUTPUT_ROOT_MEMO.clear()
+    _SUBDIR_MEMO.clear()
+
+
+def _read_configured_output_root(cfg_path: str, env_raw: str) -> str:
+    env_root = normalize_output_root(env_raw)
+    if env_root:
+        return "" if _same_path(env_root, WS_DIR) else _usable_or_default(env_root)
+
     if cfg_path and os.path.isfile(cfg_path):
         try:
             with open(cfg_path, "r", encoding="utf-8") as f:
@@ -46,12 +145,12 @@ def get_configured_output_root(settings_path: str = "") -> str:
             if isinstance(data, dict):
                 out_root = normalize_output_root(data.get("output_root_dir") or "")
                 if out_root:
-                    return "" if _same_path(out_root, WS_DIR) else out_root
+                    return "" if _same_path(out_root, WS_DIR) else _usable_or_default(out_root)
                 legacy_fv = normalize_output_root(data.get("final_videos_dir") or "")
                 if legacy_fv and os.path.basename(legacy_fv).lower() == "final_videos":
                     parent = os.path.dirname(legacy_fv)
                     if parent and not _same_path(parent, WS_DIR):
-                        return parent
+                        return _usable_or_default(parent)
         except Exception:
             pass
     return ""
@@ -426,13 +525,9 @@ def find_existing_final_video(
         os.path.join(fv_root, cf, bname),
         os.path.join(fv_root, bname),
     ]
-    if os.path.isdir(fv_root):
-        try:
-            for entry in os.scandir(fv_root):
-                if entry.is_dir() and entry.name.lower() not in (cf, "thumbnails"):
-                    candidates.append(os.path.join(entry.path, bname))
-        except OSError:
-            pass
+    for sub_name, sub_path in _list_subdirs(fv_root):
+        if sub_name.lower() not in (cf, "thumbnails"):
+            candidates.append(os.path.join(sub_path, bname))
     for c in candidates:
         try:
             if os.path.isfile(c) and os.path.getsize(c) > min_bytes:
@@ -472,13 +567,9 @@ def find_existing_thumbnail(
         if ed:
             candidates.append(os.path.join(str(ed), bname))
     candidates.append(os.path.join(th_root, bname))
-    if os.path.isdir(th_root):
-        try:
-            for entry in os.scandir(th_root):
-                if entry.is_dir() and entry.name.lower() != cf and not entry.name.startswith("."):
-                    candidates.append(os.path.join(entry.path, bname))
-        except OSError:
-            pass
+    for sub_name, sub_path in _list_subdirs(th_root):
+        if sub_name.lower() != cf and not sub_name.startswith("."):
+            candidates.append(os.path.join(sub_path, bname))
     for c in candidates:
         try:
             if os.path.isfile(c) and os.path.getsize(c) > min_bytes:
@@ -552,32 +643,77 @@ def list_character_folders_summary(root_override: str = None) -> list:
     return out
 
 
-def _safe_move_or_dedup(src: str, dst: str) -> str:
-    """Move `src` to `dst`. If `dst` already exists, keep the larger/newer file and remove `src`."""
+def _files_identical(a: str, b: str, chunk: int = 1 << 20) -> bool:
+    try:
+        if os.path.getsize(a) != os.path.getsize(b):
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                ba, bb = fa.read(chunk), fb.read(chunk)
+                if ba != bb:
+                    return False
+                if not ba:
+                    return True
+    except OSError:
+        return False
+
+
+def _unique_backup_path(backup_dir: str, name: str) -> str:
+    os.makedirs(backup_dir, exist_ok=True)
+    stem, ext = os.path.splitext(name)
+    cand = os.path.join(backup_dir, name)
+    idx = 1
+    while os.path.exists(cand):
+        cand = os.path.join(backup_dir, f"{stem}__dup{idx}{ext}")
+        idx += 1
+    return cand
+
+
+def _safe_move_or_dedup(src: str, dst: str, backup_root: str = "") -> str:
+    """Move `src` to `dst` mà KHÔNG làm mất dữ liệu.
+
+    Nếu `dst` đã tồn tại:
+      - hai file giống hệt nhau (so byte) → bỏ bản `src`;
+      - khác nhau → giữ file MỚI HƠN (theo thời gian sửa) tại `dst`, file còn lại được chuyển vào
+        `<backup_root>/<thư mục cha>/` (mặc định `_duplicates_backup` cạnh thư mục gốc), không xoá.
+    """
     if _same_path(src, dst):
         return dst
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    if os.path.exists(dst):
-        try:
-            src_stat = os.stat(src)
-            dst_stat = os.stat(dst)
-            if src_stat.st_size > dst_stat.st_size or (
-                src_stat.st_size == dst_stat.st_size and src_stat.st_mtime > dst_stat.st_mtime
-            ):
-                os.replace(src, dst)
-            else:
-                os.remove(src)
-        except OSError:
-            shutil.copy2(src, dst)
-            try:
-                os.remove(src)
-            except OSError:
-                pass
-    else:
+    if not os.path.exists(dst):
         try:
             os.replace(src, dst)
         except OSError:
             shutil.move(src, dst)
+        return dst
+
+    if _files_identical(src, dst):
+        try:
+            os.remove(src)
+        except OSError:
+            pass
+        return dst
+
+    dst_parent = os.path.dirname(dst)
+    eff_backup_root = backup_root or os.path.join(os.path.dirname(os.path.dirname(dst_parent)), "_duplicates_backup")
+    backup_dir = os.path.join(
+        eff_backup_root,
+        os.path.basename(os.path.dirname(dst_parent)),
+        os.path.basename(dst_parent),
+    )
+    try:
+        src_newer = os.stat(src).st_mtime > os.stat(dst).st_mtime
+    except OSError:
+        src_newer = False
+    if src_newer:
+        # Bản đang nằm ở đích cũ hơn → cất vào backup rồi đưa bản mới vào.
+        shutil.move(dst, _unique_backup_path(backup_dir, os.path.basename(dst)))
+        try:
+            os.replace(src, dst)
+        except OSError:
+            shutil.move(src, dst)
+    else:
+        shutil.move(src, _unique_backup_path(backup_dir, os.path.basename(src)))
     return dst
 
 

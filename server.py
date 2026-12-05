@@ -39,6 +39,7 @@ for _p in (SKILL_DIR, PIPELINE_SCRIPTS_DIR):
         sys.path.insert(0, str(_p))
 
 import importlib
+import local_request_guard as _lrg
 import google_flow_auth as gfa
 import veo_skill_cli as core
 import grok_video_tool as gvt
@@ -58,6 +59,7 @@ _CLM_MTIME = 0.0
 _FWE_MTIME = 0.0
 _FWE_MOD = None
 _TE_MTIME = 0.0
+_SP_MTIME = 0.0
 
 
 def _get_transform_engine():
@@ -94,7 +96,15 @@ def _get_fwe():
 
 
 def _ensure_latest_sws():
-    global _SWS_MTIME, _TM_MTIME, _PCB_MTIME, _CLM_MTIME
+    global _SWS_MTIME, _TM_MTIME, _PCB_MTIME, _CLM_MTIME, _SP_MTIME
+    try:
+        # storage_paths là nền của các module bên dưới: nạp lại TRƯỚC để module mới không gọi hàm chưa có ở bản cũ.
+        msp = (PIPELINE_SCRIPTS_DIR / "storage_paths.py").stat().st_mtime
+        if _SP_MTIME and msp != _SP_MTIME:
+            importlib.reload(_sp)
+        _SP_MTIME = msp
+    except Exception:
+        pass
     try:
         m = (PIPELINE_SCRIPTS_DIR / "sync_web_ui_state.py").stat().st_mtime
         if m != _SWS_MTIME:
@@ -1269,8 +1279,9 @@ def ensure_background_services():
         print(f"[TokenMgr] Init warning: {_tm_e}", flush=True)
     if not _is_port_open(8317) and gvt.CLIPROXY_EXE.is_file():
         try:
+            import cliproxy_config as _cpc
             subprocess.Popen(
-                [str(gvt.CLIPROXY_EXE), "-config", str(gvt.CLIPROXY_DIR / "config.yaml")],
+                [str(gvt.CLIPROXY_EXE), "-config", str(_cpc.ensure_cliproxy_config(gvt.CLIPROXY_DIR))],
                 cwd=str(gvt.CLIPROXY_DIR),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -1420,6 +1431,40 @@ def _resolve_allowed_media_path(fpath_str: str) -> tuple:
     if norm in ("", "."):
         return None, False
 
+    roots = _collect_allowed_local_roots()
+
+    p_in = Path(norm)
+    if p_in.is_absolute():
+        candidates = [p_in]
+    else:
+        candidates = []
+        try:
+            eff_out = Path(_sp.get_output_root_dir())
+            if eff_out.resolve() != SKILL_DIR.resolve():
+                candidates.append(eff_out / p_in)
+        except Exception:
+            pass
+        candidates.append(SKILL_DIR / p_in)
+    saw_forbidden = False
+    for cand in candidates:
+        try:
+            res = cand.resolve()
+        except Exception:
+            continue
+        in_allowed_root = any(res == r or res.is_relative_to(r) for r in roots)
+        if not in_allowed_root:
+            saw_forbidden = True
+            continue
+        if res.suffix.lower() not in _ALLOWED_MEDIA_EXTS:
+            saw_forbidden = True
+            continue
+        if res.is_file():
+            return res, False
+    return None, saw_forbidden
+
+
+def _collect_allowed_local_roots() -> list:
+    """Các thư mục mà API được phép đọc/mở: thư mục tool + các thư mục output đã cấu hình."""
     roots = [SKILL_DIR.resolve()]
     extra_candidates = []
     for attr_dir in (FINAL_VIDEOS_DIR, FASHION_PROJECTS_DIR, getattr(core, "PROJECTS_DIR", None)):
@@ -1454,35 +1499,21 @@ def _resolve_allowed_media_path(fpath_str: str) -> tuple:
                 roots.append(rp)
         except Exception:
             pass
+    return roots
 
-    p_in = Path(norm)
-    if p_in.is_absolute():
-        candidates = [p_in]
-    else:
-        candidates = []
-        try:
-            eff_out = Path(_sp.get_output_root_dir())
-            if eff_out.resolve() != SKILL_DIR.resolve():
-                candidates.append(eff_out / p_in)
-        except Exception:
-            pass
-        candidates.append(SKILL_DIR / p_in)
-    saw_forbidden = False
-    for cand in candidates:
-        try:
-            res = cand.resolve()
-        except Exception:
-            continue
-        in_allowed_root = any(res == r or res.is_relative_to(r) for r in roots)
-        if not in_allowed_root:
-            saw_forbidden = True
-            continue
-        if res.suffix.lower() not in _ALLOWED_MEDIA_EXTS:
-            saw_forbidden = True
-            continue
-        if res.is_file():
-            return res, False
-    return None, saw_forbidden
+
+def _is_path_openable(p: Path) -> tuple:
+    """`/api/open-file` chỉ mở file nằm trong thư mục tool/output và không phải file chạy được. Trả (ok, lý_do)."""
+    try:
+        res = p.resolve()
+    except Exception:
+        return False, "Đường dẫn không hợp lệ"
+    roots = _collect_allowed_local_roots()
+    if not any(res == r or res.is_relative_to(r) for r in roots):
+        return False, "Chỉ được mở file trong thư mục của tool hoặc thư mục output"
+    if res.is_file() and res.suffix.lower() in _lrg.EXECUTABLE_EXTS:
+        return False, f"Không mở file chạy được ({res.suffix}) qua giao diện web"
+    return True, ""
 
 
 class SkillWebHandler(BaseHTTPRequestHandler):
@@ -1497,11 +1528,28 @@ class SkillWebHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self._send_cors_headers()
             self.end_headers()
             self.wfile.write(raw)
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             pass
+
+    def _send_cors_headers(self):
+        # Không còn `Access-Control-Allow-Origin: *`: chỉ phản hồi CORS cho chính tool / extension của tool.
+        cors_origin = getattr(self, "_cors_origin", "")
+        if cors_origin:
+            self.send_header("Access-Control-Allow-Origin", cors_origin)
+            self.send_header("Vary", "Origin")
+
+    def _guard_request(self) -> bool:
+        """Chặn request đến từ trang web lạ (CSRF / DNS rebinding). True = cho đi tiếp."""
+        ok, reason, cors_origin = _lrg.check_local_request(self.headers)
+        self._cors_origin = cors_origin
+        if ok:
+            return True
+        print(f"[SECURITY] Chặn request {self.command} {self.path} ({reason})", flush=True)
+        self._send_json({"ok": False, "error": "Forbidden: request không đến từ giao diện của tool."}, 403)
+        return False
 
     def _read_json_body(self) -> dict:
         length = int(self.headers.get("Content-Length", "0") or "0")
@@ -1511,14 +1559,18 @@ class SkillWebHandler(BaseHTTPRequestHandler):
         return json.loads(raw) if raw else {}
 
     def do_OPTIONS(self):
+        if not self._guard_request():
+            return
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self._send_cors_headers()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
 
     def do_GET(self):
         try:
+            if not self._guard_request():
+                return
             self._do_GET_inner()
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             pass
@@ -2220,6 +2272,8 @@ class SkillWebHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            if not self._guard_request():
+                return
             self._do_POST_inner()
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             pass
@@ -2603,6 +2657,79 @@ class SkillWebHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "pid_os": pid_os, "enqueued": was_enq, "message": msg})
                 return
             self._send_json({"ok": False, "error": f"Không tìm thấy dự án hoặc kịch bản cho '{project_id}'."}, 404)
+            return
+
+        if path == "/api/projects/run-batch-ids":
+            raw_ids = body.get("project_ids") or []
+            if isinstance(raw_ids, str):
+                raw_ids = [s.strip() for s in raw_ids.split(",") if s.strip()]
+            clean_ids = []
+            for rid in raw_ids:
+                s_id = str(rid or "").strip()
+                if s_id and s_id not in clean_ids:
+                    clean_ids.append(s_id)
+            if not clean_ids:
+                self._send_json({"ok": False, "error": "Danh sách dự án trống."}, 400)
+                return
+
+            ensure_captcha_solver_window_if_needed()
+            mt_pids = []
+            special_started = []
+            for pid_item in clean_ids:
+                pdir_i = core.PROJECTS_DIR / pid_item
+                if (pdir_i / "transform.json").is_file():
+                    try:
+                        _tf_engine.resume_transform(pid_item)
+                        special_started.append(pid_item)
+                    except Exception:
+                        pass
+                    continue
+                if (pdir_i / "cooking_manifest.json").is_file():
+                    try:
+                        from cooking_storyboard_engine import run_cooking_project_async as _run_cook_async
+                        _run_cook_async(pid_item, stage="auto")
+                        special_started.append(pid_item)
+                    except Exception:
+                        pass
+                    continue
+                if pdir_i.is_dir() and (pdir_i / "prompts.json").is_file():
+                    marker_i = pdir_i / ".cleaned_new"
+                    if marker_i.is_file():
+                        try:
+                            marker_i.unlink()
+                        except OSError:
+                            pass
+                    mt_pids.append(pid_item)
+
+            pid_os = 0
+            scheduled_pids = []
+            was_enq = False
+            if mt_pids:
+                spawn_res = _pcb.enqueue_or_spawn_mt_pipeline(mt_pids, template_name="Studio Đa Dự Án")
+                if isinstance(spawn_res, tuple):
+                    pid_os = int(spawn_res[0] or 0)
+                    scheduled_pids = list(spawn_res[1] or [])
+                    was_enq = bool(spawn_res[2]) if len(spawn_res) > 2 else False
+                elif isinstance(spawn_res, dict):
+                    pid_os = int(spawn_res.get("pid_os") or 0)
+                    scheduled_pids = list(spawn_res.get("scheduled_pids") or mt_pids)
+                    was_enq = bool(spawn_res.get("enqueued"))
+
+            total_dispatched = len(scheduled_pids) + len(special_started)
+            sync_web_ui(force=True)
+            if total_dispatched == 0 and not pid_os:
+                self._send_json({"ok": False, "error": "Không tìm thấy dự án hợp lệ có sẵn kịch bản để chạy."}, 404)
+                return
+            action_txt = "Đã ghép thêm" if was_enq else "Đã khởi chạy Đa Luồng"
+            self._send_json({
+                "ok": True,
+                "pid_os": pid_os,
+                "enqueued": was_enq,
+                "scheduled_pids": scheduled_pids,
+                "special_started": special_started,
+                "count": total_dispatched,
+                "message": f"🚀 {action_txt} {len(scheduled_pids) or len(mt_pids)} dự án vào tiến trình Đa Tài Khoản (PID={pid_os})!",
+            })
             return
 
         if path == "/api/projects/stop":
@@ -3782,11 +3909,16 @@ class SkillWebHandler(BaseHTTPRequestHandler):
             if not p.exists():
                 self._send_json({"ok": False, "error": f"File không tồn tại: {p}"}, 404)
                 return
+            ok_open, why_not = _is_path_openable(p)
+            if not ok_open:
+                self._send_json({"ok": False, "error": why_not}, 403)
+                return
             if sys.platform == "win32" and not dry_run:
                 try:
                     _allow_foreground_window()
                     gfa.cleanup_hidden_desktop_windows()
-                    gfa.spawn_process_on_user_desktop(["cmd.exe", "/c", "start", "", str(p.resolve())])
+                    # Mở qua explorer.exe thay vì `cmd /c start`: tên file chứa ký tự đặc biệt của cmd không thể thành lệnh.
+                    gfa.spawn_process_on_user_desktop(["explorer.exe", str(p.resolve())])
                 except Exception as e:
                     self._send_json({"ok": False, "error": str(e)}, 500)
                     return

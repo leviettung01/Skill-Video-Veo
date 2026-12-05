@@ -74,7 +74,7 @@
   "comment_card_style": "postfully_reply",
   "comment_header_lang": "vi",
   "comment_pos_x": "48",
-  "comment_pos_y": 840,
+  "comment_pos_y": 950,
   "postprocess_speech_continuity": true,
   "max_internal_pause_sec": 0.25,
   "speech_tempo": 1.0,
